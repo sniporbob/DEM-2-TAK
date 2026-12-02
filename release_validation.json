@@ -1,0 +1,74 @@
+{
+  "release": "1.5.0",
+  "checks": {
+    "genuine_v144_pending_resume": {
+      "passed": true,
+      "saved_checkpoint_before_resume": 2,
+      "saved_zoom17_and_title_inherited": true,
+      "all_native_pngs_equal_v144": true,
+      "terrain_tiles": 55
+    },
+    "legacy_database_incremental_update": {
+      "passed": true,
+      "all_native_pngs_equal_fresh_ordered_build": true,
+      "sqlite_integrity_check": "ok"
+    },
+    "first_run_public_defaults": {
+      "passed": true,
+      "grid_binaries_bundled": false,
+      "automatic_grid_download_and_restart": true,
+      "default_NAVD88_metres_z8_to16": true,
+      "default_output_stem_label": true,
+      "default_workers_up_to_four": true,
+      "downloaded_grids": [
+        "us_noaa_g1999u07.tif",
+        "us_noaa_nadcon5_nad83_1986_nad83_harn_conus.tif"
+      ]
+    },
+    "native_database_integrity": {
+      "passed": true,
+      "tiles": 8
+    },
+    "unchanged_numerical_core_function_asts": {
+      "passed": true,
+      "baseline": "1.4.4"
+    },
+    "public_cli_help_and_version": {
+      "passed": true
+    },
+    "all_public_converter_flags_have_readme_examples": {
+      "passed": true
+    },
+    "local_markdown_links": {
+      "passed": true
+    },
+    "gitignore_data_and_credentials_examples": {
+      "passed": true
+    },
+    "workflow_yaml_structure": {
+      "passed": true
+    },
+    "low_level_pack_and_inspect_cli": {
+      "passed": true
+    },
+    "optional_powershell_downloader_logic_unchanged": {
+      "passed": true
+    }
+  },
+  "tested_on_user_phone": false,
+  "hosted_github_actions_run": false,
+  "test_runtime": {
+    "python": "3.13.5",
+    "gdal": "3100300",
+    "numpy": "2.2.4",
+    "pyproj": "3.7.1",
+    "proj": "9.5.1"
+  },
+  "automated_tests": {
+    "passed": 95,
+    "seconds": 56.087,
+    "skipped": 0,
+    "all_required_test_grids_available": true
+  },
+  "ubuntu_2204_2404_fresh_apt_setup_executed_here": false
+}

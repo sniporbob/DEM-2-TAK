@@ -1,0 +1,3 @@
+# Install GDAL and NumPy with apt first; see README.md.
+# This wheel also supports Ubuntu 22.04's stock Python 3.10.
+pyproj==3.7.1
