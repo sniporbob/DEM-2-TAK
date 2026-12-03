@@ -1,6 +1,9 @@
-# ATAK Lidar Converter
+# ATAK Lidar Elevation Model Converter
 
 Convert elevation GeoTIFFs into one offline terrain `.sqlite` file for ATAK.
+
+<img src=https://github.com/sniporbob/DEM-2-TAK/blob/main/Readme_Images/DTEDL2vs1mDEM.png>
+
 Designed around USGS 3DEP bare-earth DEMs, including the 1-metre UTM and
 Conus Albers sources used in Tennessee. Each TIFF keeps its own horizontal
 coordinate system: mixed UTM zones and diagonal tile boundaries do not need
@@ -73,7 +76,7 @@ Dependency summary:
 
 Download elevation GeoTIFFs for your area from the
 [USGS National Map Download Client](https://apps.nationalmap.gov/downloader/).
-For fine ground relief, choose an available **1-metre DEM**, not an imagery
+For fine ground relief, choose an available **1-meter DEM**, not an imagery
 layer or a raw lidar point cloud. USGS bare-earth DEMs describe the ground;
 they do not supply tree-canopy or building-roof heights.
 
@@ -256,9 +259,11 @@ folder/list argument's resolved path while resuming an unfinished job.
 
 After conversion exits successfully, copy the **finished `.sqlite`** to an
 accessible location on the phone and import it through ATAK's import tools.
-It is a native terrain/elevation source, not a DTED folder tree or an imagery
+For maximum visual impact, preposition the view somewhere with complex elevation
+changes before using the import tool. The import should be fairly rapid and obvious!
+This is a native terrain/elevation source, not a DTED folder tree or an imagery
 MBTiles file. Confirm a known location with Red X/elevation tools and check
-the relief in 3D. The reported successful test used ATAK 5.6.0.
+the relief in 3D.
 
 ATAK offers **Use in place**, which avoids another full-size copy. Keep the
 imported source file available: ATAK will continue reading it from that
@@ -366,6 +371,10 @@ After conversion completes, copy **only `output/East_TN.sqlite`** to
 **`Internal storage/atak/East_TN.sqlite`** on the phone. Import that file in
 ATAK and select **Use in place** to avoid another full-size copy. Keep it there
 after import; the TIFFs, grids and Python files stay on the computer.
+
+## Uninstallation from ATAK
+
+As long as the option to use the .sqlite file in place was selected, simply delete the .sqlite file from the phone. For temporary uninstallation, move the file to a different folder. Note that as soon as ATAK launches and is unable to locate the file in the expected location, it will cease attempting to load it in the future even if you restore it to the original location. The import tool must be used on the file again.
 
 ## Troubleshooting and development
 
