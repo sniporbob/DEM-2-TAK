@@ -19,6 +19,11 @@ into a DEM elsewhere.
 Version **1.5.0** uses stable script names.
 Check version with `python dem_to_atak.py --version`
 
+## -----COMPATIBILITY ISSUES-----
+**KNOWN INCOMPATIBILITY with a specific version of ATAK 5.7.** If you experience
+a crash when importing the terrain, upgrade to a later version of ATAK 5.7,
+or to a later release of ATAK.
+
 ## 1. Install on Ubuntu 22.04 or 24.04
 Developed on Ubuntu 22.04. This is almost certainly compatible with other OS's but
 that is an exercise left to the user.
