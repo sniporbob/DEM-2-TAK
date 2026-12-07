@@ -18,7 +18,7 @@ def main():
             modules[name] = importlib.import_module(name)
         except ImportError as error:
             print(f"ERROR: Cannot import {name}: {error}")
-            print(f"See README.md for the {package} installation steps and activate the project environment.")
+            print(f"See README.md for the {package} installation steps for this Python interpreter.")
             return 1
     gdal, numpy, pyproj = (modules[name] for name in ("osgeo.gdal", "numpy", "pyproj"))
     print(gdal.VersionInfo("--version"))

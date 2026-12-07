@@ -58,7 +58,7 @@ changed to bypass that validation. See the reproduced case in
 
 ## Updates and reproducibility
 
-New/replaced sources have priority, followed by retained sources in their
+Clouds take precedence over ordinary rasters. Within either group, new/replaced sources have priority, followed by retained sources in their
 saved order. A replaced path marks both its old and new footprint dirty so
 obsolete elevations can be deleted. Nodata can fall back to lower-priority
 sources. Dirty tiles are rebuilt at every stored zoom. Bounds may expand;

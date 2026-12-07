@@ -60,7 +60,7 @@ class PublicReleaseTests(unittest.TestCase):
         self.run_job([str(self.source),str(reference)]+settings)
         self.assertEqual(tile_rows(self.output),tile_rows(reference))
 
-    def test_every_public_flag_has_a_readme_table_row_and_example(self):
+    def test_every_public_flag_has_a_usage_table_row_and_example(self):
         tree=ast.parse((ROOT/"dem_to_atak.py").read_text())
         public={"-h","--help"}
         for node in ast.walk(tree):
@@ -68,10 +68,10 @@ class PublicReleaseTests(unittest.TestCase):
                 for arg in node.args:
                     if isinstance(arg,ast.Constant) and isinstance(arg.value,str) and arg.value.startswith("-") and not arg.value.startswith("--_"):
                         public.add(arg.value)
-        rows=[line.split("|") for line in (ROOT/"README.md").read_text().splitlines() if line.startswith("|")]
+        rows=[line.split("|") for line in (ROOT/"docs/USAGE.md").read_text().splitlines() if line.startswith("|")]
         for option in public:
             matches=[row for row in rows if len(row)>=6 and re.search(re.escape(option)+r"(?![\w-])",row[1])]
-            self.assertTrue(matches,option+" needs a README table row")
+            self.assertTrue(matches,option+" needs a usage-reference table row")
             self.assertTrue(any(row[4].strip() for row in matches),option+" needs an example")
 
     def test_default_worker_count_respects_small_cpu_allocations(self):

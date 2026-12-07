@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert a TIFF folder to one expandable, resumable offline ATAK terrain database.
+"""Convert rasters, lidar clouds or USGS URL lists to one expandable, resumable offline ATAK terrain database.
 
 Each source retains its own CRS. Output terrain tiles are assembled from all
 intersecting sources, then checkpointed in SQLite. No large mosaic is required.
@@ -29,10 +29,13 @@ from osgeo import gdal
 from pyproj import CRS, Transformer, datadir, network, __version__ as pyproj_version, proj_version_str
 
 import terrain_core as core
+import source_prep
+import cloud_zoom
+import canopy
 from check_output import check_output_folder, reject_gvfs_output
 from sqlite_io import connect_database, recover_output_if_needed, VFS_CHOICES
 
-VERSION = "1.5.0"
+VERSION = "1.6.0-rc9"
 DEFAULT_COMMIT_EVERY = 250
 DEFAULT_OPEN_FILES = 4
 DEFAULT_GDAL_CACHE_MB = 256
@@ -96,7 +99,7 @@ def input_paths(input_path, recursive=False, grids_dir=None):
         files = [input_path]
     files = list(dict.fromkeys(files))
     if not files or any(not p.is_file() for p in files):
-        raise ValueError("No input TIFFs found, or an input-list file is missing")
+        raise ValueError("No TIFFs found or input missing. For a LAS/LAZ folder use --cloud ground or --cloud surface")
     return files
 
 
@@ -129,6 +132,10 @@ def inspect_source(path):
     fingerprint = {"path": str(path), "dependencies": dependencies, "crs_wkt": crs.to_wkt(),
                    "geotransform": gt, "shape": [width, height], "nodata": band.GetNoDataValue(),
                    "datatype": band.DataType, "unit": band.GetUnitType(), "bounds": bounds}
+    identity = ds.GetMetadataItem(source_prep.IDENTITY)
+    if identity:
+        fingerprint["cloud"] = identity
+        fingerprint["cloud_mode"] = ds.GetMetadataItem("DEM2TAK_MODE")
     band = None
     ds = None
     return Source(path, crs, bounds, fingerprint)
@@ -136,7 +143,7 @@ def inspect_source(path):
 
 def catalog(input_path, recursive=False, grids_dir=None):
     sources = []
-    paths = input_paths(input_path, recursive, grids_dir)
+    paths = input_path if isinstance(input_path, list) else input_paths(input_path, recursive, grids_dir)
     print(f"Reading metadata for {len(paths):,} sources...", flush=True)
     for i, path in enumerate(paths, 1):
         sources.append(inspect_source(path))
@@ -394,17 +401,52 @@ def saved_sources(fingerprints, supplied=None):
     return result
 
 
-def resolve_settings(args, previous=None):
+def resolve_settings(args, previous=None, defer_zoom=False):
     defaults = {"vertical_crs": DEFAULT_VERTICAL_CRS, "height_units": "meters", "title": args.output.stem,
                 "min_zoom": core.DEFAULT_MIN_ZOOM, "max_zoom": core.DEFAULT_MAX_ZOOM}
+    if defer_zoom and not previous:
+        defaults["max_zoom"] = None
     for name, default in defaults.items():
         requested = getattr(args, name)
         expected = previous[name] if previous else default
         if previous and requested is not None and requested != expected:
             raise ValueError(f"Conversion setting {name} changed. Use a separate database for different settings")
         setattr(args, name, expected if requested is None else requested)
-    if not 0 <= args.min_zoom <= args.max_zoom <= 22:
+    if not 0 <= args.min_zoom <= (22 if args.max_zoom is None else args.max_zoom) <= 22:
         raise ValueError("require 0 <= min-zoom <= max-zoom <= 22")
+
+
+def choose_zoom(args, sources, bbox):
+    if args.max_zoom is not None:
+        print(f"Explicit max zoom {args.max_zoom}.", flush=True)
+        return
+    samples = []
+    for source in sources:
+        if source.path not in args.cloud_paths:
+            continue
+        w, s, e, n = source.bounds
+        pad = BOUNDS_PAD_DEG
+        w, s, e, n = w+pad, s+pad, e-pad, n-pad
+        clipped = intersection((w, s, e, n), bbox)
+        if not clipped:
+            continue
+        west, south, east, north = clipped
+        # Weight by projected area times approximate fraction inside the crop.
+        fraction = (east-west)/(e-w) * (north-south)/(n-s)
+        width, height = source.fingerprint["shape"]
+        area = width * height * args.resolution**2
+        count = source_prep.cached_count(source.path)
+        if count is None:
+            raise ValueError("Cloud density cache missing. Repeat the command or specify --max-zoom.")
+        samples.append((math.sqrt(area/count), area*fraction, (south+north)/2))
+    if samples:
+        args.max_zoom, reason = cloud_zoom.select(samples, args.resolution, args.min_zoom)
+        print(reason, flush=True)
+    else:
+        args.max_zoom = core.DEFAULT_MAX_ZOOM
+        if args.min_zoom > args.max_zoom:
+            raise ValueError("No cloud in crop. Specify --max-zoom at least as high as --min-zoom.")
+        print(f"No cloud in selected bounds. Raster default max zoom {args.max_zoom}.", flush=True)
 
 
 def bounds_mode(config):
@@ -415,13 +457,18 @@ def bounds_mode(config):
     return "auto" if np.allclose(automatic, config["bbox"], rtol=0, atol=1e-12) else "fixed"
 
 
+def source_key(fingerprint):
+    # A changed cloud gets a new immutable raster, but replaces its prior footprint.
+    return fingerprint.get("cloud") or path_key(fingerprint["path"])
+
+
 def prepare_update(args, previous, incoming):
-    old = {path_key(s["path"]): s for s in previous["sources"]}
+    old = {source_key(s): s for s in previous["sources"]}
     incoming_map = {path_key(s.path): s for s in incoming}
-    changed = [s for s in incoming if path_key(s.path) not in old or
-               not same(s.fingerprint, old[path_key(s.path)])]
-    changed_keys = {path_key(s.path) for s in changed}
-    unchanged = saved_sources([s for s in previous["sources"] if path_key(s["path"]) not in changed_keys],
+    changed = [s for s in incoming if source_key(s.fingerprint) not in old or
+               not same(s.fingerprint, old[source_key(s.fingerprint)])]
+    changed_keys = {source_key(s.fingerprint) for s in changed}
+    unchanged = saved_sources([s for s in previous["sources"] if source_key(s) not in changed_keys],
                               incoming_map)
     mode = bounds_mode(previous)
     old_bbox = tuple(previous["bbox"])
@@ -438,11 +485,13 @@ def prepare_update(args, previous, incoming):
     # Newly added/changed sources take priority. Unchanged sources retain their
     # established relative order, even when the next folder scan sorts differently.
     sources = [s for s in [*changed, *unchanged] if intersection(s.bounds, bbox)]
+    # Preserve cloud precedence when a fallback DEM alone changes.
+    sources.sort(key=lambda s: "cloud" not in s.fingerprint)
     if not sources:
         raise ValueError("No source overlaps the updated bounds")
     regions = []
     for source in changed:
-        key = path_key(source.path)
+        key = source_key(source.fingerprint)
         if key in old:
             clipped = intersection(old[key]["bounds"], old_bbox)
             if clipped:
@@ -458,8 +507,8 @@ def prepare_update(args, previous, incoming):
             if clipped:
                 regions.append(clipped)
     regions = list(dict.fromkeys(tuple(r) for r in regions))
-    added = sum(path_key(s.path) not in old for s in changed if intersection(s.bounds, bbox))
-    replaced = sum(path_key(s.path) in old for s in changed)
+    added = sum(source_key(s.fingerprint) not in old for s in changed if intersection(s.bounds, bbox))
+    replaced = sum(source_key(s.fingerprint) in old for s in changed)
     return sources, bbox, mode, regions, added, replaced
 
 
@@ -853,6 +902,17 @@ def process_job(args, db, job, config, sources, operations, regions, started):
             db.close()
 
 
+def export_canopy(args, config, sources, operations):
+    files = config["split"]["files"]
+    index = SourceIndex([s for s in sources if str(s.path) not in files])
+    cache = DatasetCache(args.open_files)
+    try:
+        return canopy.export(args, config, sources, operations, index, cache, saved_sources)
+    finally:
+        cache.close()
+        index.close()
+
+
 def run(args):
     started = time.perf_counter()
     gdal.UseExceptions()
@@ -873,6 +933,25 @@ def run(args):
     previous = json.loads(snapshot["state"]["config"]) if snapshot and snapshot["state"] else None
     pending = snapshot["job"] if snapshot else None
     resuming = bool(args.resume and pending)
+    split = None
+    if not args.resume and (args.cloud == "split" or (previous and "split" in previous)):
+        if args.update:
+            raise ValueError("Split pairs need a separate rebuild. --update could leave the canopy out of sync.")
+        if args.output.suffix.lower() != ".sqlite":
+            raise ValueError("Split mode requires a .sqlite output with a matching .3tz companion.")
+        if not args.plan:
+            if canopy.companion(args.output).exists():
+                raise ValueError("Companion .3tz already exists. Choose a new SQLite filename.")
+            canopy.dependencies()
+    if args.resume:
+        split = (json.loads(pending["config"]) if pending else previous).get("split")
+        if (args.cloud == "split" or args.canopy_requested or args.canopy_limit) and not split:
+            raise ValueError("Existing database is not a split pair.")
+        if split:
+            if (args.cloud not in (None, "split") or args.despike is not None or
+                    any(split[k] != v for k, v in args.canopy_requested.items())):
+                raise ValueError("Frozen canopy settings changed. Build a new split pair.")
+            print("Using frozen split-mode sources and canopy settings.", flush=True)
     if resuming:
         frozen = json.loads(pending["config"])
         request = json.loads(pending["request"])
@@ -895,13 +974,28 @@ def run(args):
         if args.plan:
             print("Already complete; plan only, no output changes.")
             return {"state": "plan", "total": 0, "sources": len(sources)}
+        if split:
+            cfg, ops = make_config(sources, previous["bbox"], previous["bounds_mode"], args, previous)
+            if not same(cfg["grids"], previous["grids"]):
+                raise ValueError("Frozen PROJ grids changed")
+            markers = export_canopy(args, previous, sources, ops)
+            return {"state": "complete", "markers": markers, "written": snapshot["state"]["written"]}
         # This is a no-op; --update is required to admit extra files or replacements.
         print("This saved conversion is already complete. Use --update to admit new/changed TIFFs.")
         return {"state": "complete", "completed": snapshot["state"]["total"],
                 "written": snapshot["state"]["written"], "total": snapshot["state"]["total"]}
     else:
-        resolve_settings(args, previous)
-        incoming = catalog(args.input, args.recursive, args.grids_dir)
+        resolve_settings(args, previous, defer_zoom=True)
+        incoming = catalog(source_prep.prepare(args, input_paths))
+        if len({source_key(s.fingerprint) for s in incoming}) != len(incoming):
+            raise ValueError("Duplicate versions of the same cloud in input")
+        modes = {s.fingerprint["cloud_mode"] for s in incoming if "cloud" in s.fingerprint}
+        if previous:
+            modes.update(s["cloud_mode"] for s in previous["sources"] if "cloud" in s)
+        if args.cloud == "split":
+            modes.discard("ground")  # optional LAZ-only ground beneath roofs
+        if len(modes) > 1:
+            raise ValueError("Keep surface and ground clouds in separate databases. Repeat --cloud ground for ground updates")
         request = {"input": str(args.input.resolve()), "recursive": args.recursive}
         if args.update:
             sources, bbox, mode, regions, added, replaced = prepare_update(args, previous, incoming)
@@ -911,6 +1005,9 @@ def run(args):
             sources = [s for s in incoming if intersection(s.bounds, bbox)]
             if not sources:
                 raise ValueError("No source overlaps the requested area")
+            if args.cloud == "split":
+                split = canopy.plan(sources, args)
+            choose_zoom(args, sources, bbox)
             mode, regions = "fixed" if args.bbox else "auto", [s.bounds for s in sources]
             added, replaced = len(sources), 0
         target_total = sum(plan_counts(sources, bbox, args.min_zoom, args.max_zoom).values())
@@ -921,8 +1018,10 @@ def run(args):
     crs_counts = defaultdict(int)
     for source in sources:
         crs_counts[source.crs.to_string()] += 1
+    if resuming or args.update:
+        print(f"Keeping saved max zoom {args.max_zoom}.", flush=True)
     print("Source coordinate systems:", dict(crs_counts), flush=True)
-    print(f"Input heights: {args.vertical_crs}, {args.height_units}; output: WGS84 HAE in metres", flush=True)
+    print(f"Input heights: {args.vertical_crs}, {args.height_units}; output: WGS84 HAE in meters", flush=True)
     print("Bounds (west south east north):", *[round(v, 7) for v in bbox], flush=True)
     print(f"Registered sources: {len(sources):,}; new: {added:,}; replaced: {replaced:,}", flush=True)
     print("Affected candidate tiles by zoom:", counts, flush=True)
@@ -938,6 +1037,8 @@ def run(args):
     if args.tile_limit and total > args.tile_limit:
         raise ValueError(f"Plan exceeds --tile-limit {args.tile_limit:,}; choose a smaller update or raise the limit")
     config, operations = make_config(sources, bbox, mode, args, frozen if resuming else previous)
+    if split:
+        config["split"] = split
     if resuming:
         # Worker count/batching do not alter the numerical definition. Keep
         # V1.3's stored definition version when resuming an in-progress job.
@@ -947,16 +1048,24 @@ def run(args):
             raise ValueError("Conversion configuration changed; resume refused")
     check_output_folder(args.output.parent, process_lock=False, vfs=args.sqlite_vfs)
     db, job = open_work(args, snapshot, config, regions, request, total, target_total, resuming)
-    return process_job(args, db, job, config, sources, operations, regions, started)
+    result = process_job(args, db, job, config, sources, operations, regions, started)
+    if split and result["state"] == "complete":
+        print("Terrain is complete. Building canopy. Use --resume to retry this stage.",flush=True)
+        result["markers"] = export_canopy(args, config, sources, operations)
+    return result
+
+
+def max_zoom_option(value):
+    return None if value.lower() == "auto" else int(value)
 
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, epilog=(
-        "New databases default to NAVD88 heights in metres and zooms 8-16, for USGS CONUS DEMs. "
+        "New databases default to NAVD88 meters, zooms 8-16 for rasters and automatic max zoom for clouds. "
         "Verify the source height datum; other datasets may require --vertical-crs. "
         "Resume/update inherits the saved numerical settings. See README.md for every option."))
     p.add_argument("--version", action="version", version="ATAK Lidar Converter " + VERSION)
-    p.add_argument("input", type=Path, help="TIFF folder, single TIFF/VRT, or UTF-8 .txt filename list")
+    p.add_argument("input", type=Path, help="Raster or cloud, folder, or .txt list of paths/USGS HTTPS URLs")
     p.add_argument("output", type=Path, help="Terrain .sqlite on a local disk or normal CIFS mount")
     p.add_argument("--bbox", type=float, nargs=4, metavar=("WEST", "SOUTH", "EAST", "NORTH"),
                    help="Optional crop; updates may expand but cannot shrink the stored bounds")
@@ -966,11 +1075,31 @@ def parse_args(argv=None):
                    help="INPUT elevation units (new default: meters); inherited on resume/update")
     p.add_argument("--title", default=None, help="ATAK terrain label (new default: output filename without extension)")
     p.add_argument("--min-zoom", type=int, default=None, help="Lowest stored zoom (new default: 8)")
-    p.add_argument("--max-zoom", type=int, default=None, help="Highest stored zoom (new default: 16, suitable for 1 m sources)")
+    p.add_argument("--max-zoom", type=max_zoom_option, metavar="auto|N", default=None,
+                   help="Finest zoom (0-22). Default auto uses cloud density, 16 for rasters, or saved zoom on resume/update")
+    p.add_argument("--cloud", choices=["ground", "surface", "split"],
+                   help="Surface (default), ground, or split: terrain + roofs SQLite and 3TZ vegetation")
+    p.add_argument("--vegetation", choices=["auto","classified","infer"],
+                   help="Split: auto uses class 3/4/5, inferring only for unlabeled files. Infer supplements labels")
+    p.add_argument("--canopy-radius", type=float, help="Split pyramid center-to-vertex distance in meters (default 0.54)")
+    p.add_argument("--canopy-max-height", type=float,
+                   help="Maximum inferred height above local bare earth in meters (default unlimited)")
+    p.add_argument("--canopy-limit", type=int, default=0, help="Abort companion export above this marker count (0 unlimited)")
+    p.add_argument("--despike", type=float, metavar="METERS",
+                   help="Lower narrow surface peaks exceeding this local height difference in meters "
+                        "(off by default, try 12). May remove real wires or masts.")
+    p.add_argument("--resolution", type=float, default=0.5, help="Cloud grid cell size in meters (default: 0.5)")
+    p.add_argument("--window-size", type=int, default=None, help="PDAL fallback cells (default 3, split roofs 1, 0 disables)")
+    p.add_argument("--pdal", default="pdal", help="PDAL executable, needed only for LAS/LAZ")
+    p.add_argument("--cache-dir", type=Path, help="Persistent sources (default: .dem2tak beside output)")
+    p.add_argument("--download-start-interval", type=float, default=5, metavar="SECONDS",
+                   help="Minimum seconds between file request starts, including retries (default 5; 0 disables spacing)")
+    p.add_argument("--download-workers", type=int, default=4, help="Simultaneous URL downloads (default: 4)")
+    p.add_argument("--cloud-workers", type=int, default=2, help="Simultaneous PDAL processes (default: 2)")
     p.add_argument("--recursive", action="store_true")
     p.add_argument("--update", action="store_true", help="Admit new/replaced TIFFs; rebuild affected tiles only")
     p.add_argument("--resume", action="store_true", help="Resume the frozen job; takes priority over --update and defers extra files")
-    p.add_argument("--plan", action="store_true", help="Inspect source metadata/count tiles without modifying output")
+    p.add_argument("--plan", action="store_true", help="Prepare/cache input files and count tiles without modifying SQLite")
     p.add_argument("--commit-every", type=int, default=DEFAULT_COMMIT_EVERY,
                    help="Checkpoint after this many candidate tiles (default: 250)")
     p.add_argument("--checkpoint-seconds", type=float, default=30,
@@ -993,6 +1122,31 @@ def parse_args(argv=None):
     p.add_argument("--download-grids", action="store_true", help="Download missing open-license PROJ datum grids over HTTPS before conversion")
     p.add_argument("--_grids-reloaded", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    if args.cloud != "split" and not args.resume and (args.vegetation or args.canopy_radius is not None or
+                                                       args.canopy_max_height is not None or args.canopy_limit):
+        p.error("canopy options require --cloud split")
+    args.canopy_requested = {k: v for k, v in (("vegetation", args.vegetation),
+                                               ("radius", args.canopy_radius),
+                                               ("max_height", args.canopy_max_height)) if v is not None}
+    if args.vegetation is None:
+        args.vegetation = "auto"
+    if args.canopy_radius is None:
+        args.canopy_radius = 0.54
+    if not .01 <= args.canopy_radius <= 10 or args.canopy_limit < 0:
+        p.error("canopy-radius must be 0.01 to 10 meters and canopy-limit nonnegative")
+    if args.canopy_max_height is not None and (not math.isfinite(args.canopy_max_height) or args.canopy_max_height <= 1.5):
+        p.error("canopy-max-height must exceed 1.5 meters and be finite")
+    if args.window_size is None:
+        args.window_size = 1 if args.cloud == "split" else 3
+    if args.despike is not None and (not math.isfinite(args.despike) or args.despike <= 0):
+        p.error("despike must be a finite positive threshold in meters")
+    args.explicit_height_units = args.height_units is not None
+    if not math.isfinite(args.resolution) or args.resolution <= 0 or not 0 <= args.window_size <= 16:
+        p.error("resolution must be finite and positive, window-size must be 0 to 16")
+    if not math.isfinite(args.download_start_interval) or args.download_start_interval < 0:
+        p.error("download-start-interval must be finite and nonnegative")
+    if not 1 <= args.download_workers <= 32 or not 1 <= args.cloud_workers <= 32:
+        p.error("download-workers and cloud-workers must be 1 to 32")
     if min(args.commit_every, args.open_files, args.gdal_cache_mb) < 1 or min(args.stop_after, args.tile_limit) < 0:
         p.error("commit-every, open-files and cache must be positive; stop-after/tile-limit cannot be negative")
     if not 1 <= args.workers <= 256 or args.batch_size < 1:
@@ -1026,6 +1180,9 @@ def main():
     try:
         result = run(args)
         return 130 if result["state"] == "interrupted" else 0
+    except KeyboardInterrupt:
+        print("Interrupted. Completed cache entries are retained.", file=sys.stderr)
+        return 130
     except core.GridsDownloaded:
         if args._grids_reloaded:
             print("ERROR: Required transformation grids remain unavailable after reloading", file=sys.stderr)
