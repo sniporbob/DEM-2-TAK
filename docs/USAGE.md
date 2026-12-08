@@ -78,6 +78,8 @@ Import both files. Look near latitude 35.958435, longitude −83.919757. For a s
 
 Budget about 160 MiB per million selected returns plus archive overhead. A plan shows an upper estimate based on full inputs, so cropped output can be much smaller. Set `TMPDIR` to a writable disk with room for temporary point data. A marker cap via `--canopy-limit` stops the export when it exceeds the limit. Increase the cap and resume if you want to complete that export.
 
+Canopy export uses `--workers` to read multiple cloud files and process spatial blocks in parallel. One process writes the indexed 3TZ. More workers can keep more files' temporary point data in `TMPDIR` and use more memory. You can change `--workers` when resuming an unfinished canopy export.
+
 ## Resume and update
 
 Wait for the shell prompt after Ctrl+C. Repeat the original conversion command with `--resume` once the SQLite exists. Keep the same input and output paths, datum settings, cached rasters, grid files, and SQLite VFS. Split mode retries an incomplete vegetation export from the start while keeping completed terrain.
@@ -136,7 +138,7 @@ The defaults below apply to new jobs. Resume and update inherit stored database 
 | `--plan` | Off | Prepare/cache inputs, read metadata and count affected candidate tiles without modifying output. Use a new output name, or combine with resume/update for an existing output. | `--update --plan` |
 | `--resume` | Off | Continue the frozen unfinished job from its last committed checkpoint. Use the original input argument/path. Can retry a split companion export. | `--resume` |
 | `--update` | Off | Add or replace inputs in a completed terrain-only database. | `--update` |
-| `--workers N` | Up to 4, with one CPU reserved | Separate compute processes, 1–256. More workers also use more RAM and concurrent I/O. | `--workers 8` |
+| `--workers N` | Up to 4, with one CPU reserved | Terrain and canopy compute processes, 1–256. More workers also use more RAM and concurrent I/O. | `--workers 8` |
 | `--gdal-cache-mb N` | `256` | GDAL raster-block cache **per worker** in MiB. Use a positive integer. Does not include all process memory. | `--gdal-cache-mb 512` |
 | `--open-files N` | `4` | Maximum cached source raster handles per worker. Use a positive integer. | `--open-files 8` |
 | `--batch-size N` | `8` | Maximum tiles/source-contribution work budget per task. Heavy coarse tiles run individually. Positive integer. | `--batch-size 4` |

@@ -4,6 +4,7 @@ Archive, RTC and texture conventions adapted from ATAK Building Converter.
 See docs/BUILDING_CONVERTER_LICENSE.txt.
 """
 
+from concurrent.futures import CancelledError
 import hashlib
 import itertools
 import json
@@ -180,7 +181,14 @@ def tree(leaves):
     )
 
 
-def write_archive(path, chunks, radius, signature, limit):
+def models(points, radius, cancelled=None):
+    for start in range(0, len(points), LIMIT):
+        if cancelled is not None and cancelled():
+            raise CancelledError("Canopy mesh interrupted")
+        yield model(points[start : start + LIMIT], radius)
+
+
+def write_archive(path, blocks, signature, limit):
     leaves, entries = [], []
     count = 0
     with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
@@ -190,14 +198,13 @@ def write_archive(path, chunks, radius, signature, limit):
             digest = hashlib.md5(name.encode(), usedforsecurity=False).digest()
             entries.append((digest, archive.getinfo(name).header_offset))
 
-        for points in chunks:
-            count += len(points)
+        for markers, payloads in blocks:
+            count += markers
             if limit and count > limit:
                 raise ValueError(
                     "Canopy exceeds --canopy-limit. Raise it on --resume or rebuild a smaller crop."
                 )
-            for start in range(0, len(points), LIMIT):
-                blob, region = model(points[start : start + LIMIT], radius)
+            for blob, region in payloads:
                 name = f"models/{len(leaves)}.b3dm"
                 add(name, blob)
                 leaves.append(

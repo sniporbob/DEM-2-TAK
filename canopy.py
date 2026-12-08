@@ -1,9 +1,13 @@
 """Split-mode source manifest, bounded spatial processing and companion export."""
 
+from collections import deque
+from concurrent.futures import CancelledError
 from contextlib import closing
+from itertools import islice
 import json
 import math
 from pathlib import Path
+import shutil
 import tempfile
 import zipfile
 
@@ -83,17 +87,24 @@ def inside(llh, bbox, margin=0):
     return (lon >= w - dx) & (lon <= e + dx) & (lat >= s - dy) & (lat <= n + dy)
 
 
-def partition(folder, info, source, op, bbox):
+def bucket_path(folder, key):
+    x, y = key
+    return folder / f"{x}_{y}.bin"
+
+
+def partition(folder, info, source, op, bbox, cancelled):
     """Stream LAS chunks into spatial buckets, retaining neighbors across chunk boundaries."""
     import laspy
 
-    buckets = {}
+    buckets = set()
     codes = [1, 3, 4, 5, 6, 17] if info["infer"] else [3, 4, 5]
     unit = source.crs.axis_info[0].unit_conversion_factor
     scanned = 0
     try:
         with laspy.open(info["path"]) as reader:
             for chunk in reader.chunk_iterator(200000):
+                if cancelled():
+                    raise CancelledError("Canopy partition interrupted")
                 cls = np.asarray(chunk.classification)
                 keep = np.isin(cls, codes) & (np.asarray(chunk.withheld) == 0)
                 count = np.count_nonzero(keep)
@@ -116,26 +127,26 @@ def partition(folder, info, source, op, bbox):
                 breaks = np.flatnonzero(np.diff(ix[order]) | np.diff(iy[order])) + 1
                 for group in np.split(order, breaks):
                     k = int(ix[group[0]]), int(iy[group[0]])
-                    dest = buckets.setdefault(k, folder / f"{k[0]}_{k[1]}.bin")
-                    with dest.open("ab") as out:
+                    buckets.add(k)
+                    with bucket_path(folder, k).open("ab") as out:
                         rows[group].tofile(out)
     except laspy.errors.LaspyException as exc:
         raise RuntimeError(f"LAS decoding failed for {info['path']}: {exc}") from exc
     expected = sum(info["classes"].get(str(i), 0) for i in codes)
     if scanned != expected:
         raise ValueError(f"LAS reader counts differ from PDAL ({scanned} versus {expected}). Check source.")
-    return buckets
+    return sorted(buckets)
 
 
-def neighbors(buckets, key, infer):
+def neighbors(folder, key, infer):
     x, y = key
-    parts = [np.fromfile(buckets[key], dtype=RECORD)]
+    parts = [np.fromfile(bucket_path(folder, key), dtype=RECORD)]
     owned = len(parts[0])
     if infer:
         for i in range(x - 1, x + 2):
             for j in range(y - 1, y + 2):
-                path = buckets.get((i, j))
-                if (i, j) == key or not path:
+                path = bucket_path(folder, (i, j))
+                if (i, j) == key or not path.is_file():
                     continue
                 data = np.memmap(path, dtype=RECORD, mode="r")
                 a, b = data["xyz"][:, 0], data["xyz"][:, 1]
@@ -195,42 +206,83 @@ def select(rows, owned, bbox, infer, ground, ceiling):
     return llh[keep], labeled, missing
 
 
-def chunks(config, sources, operations, index, cache):
-    settings = config["split"]
+class Processor:
+    """Canopy computation with raster handles and transforms owned by this process."""
 
-    def ground(llh):
-        return ground_heights(llh, index, cache, operations, core.HEIGHT_SCALES[config["height_units"]])
+    def __init__(self, config, index, cache, operations, cancelled=None):
+        self.bbox = config["bbox"]
+        self.settings = config["split"]
+        self.scale = core.HEIGHT_SCALES[config["height_units"]]
+        self.index, self.cache, self.operations = index, cache, operations
+        self.cancelled = cancelled or (lambda: False)
 
-    for source in sources:
-        info = settings["files"].get(str(source.path))
-        if not info:
-            continue
+    def partition_source(self, folder, source, info):
+        if self.cancelled():
+            raise CancelledError("Canopy partition interrupted")
         check_raw(info)
+        folder.mkdir()
         print("Reading vegetation from", info["path"], flush=True)
-        with tempfile.TemporaryDirectory(prefix="dem2tak-points-") as tmp:
-            buckets = partition(Path(tmp), info, source, operations[source.crs.to_wkt()], config["bbox"])
-            total = labeled = missing = 0
-            for i, key in enumerate(sorted(buckets), 1):
-                rows, owned = neighbors(buckets, key, info["infer"])
-                points, n, m = select(
-                    rows, owned, config["bbox"], info["infer"], ground, settings["max_height"]
-                )
-                total += len(points)
-                labeled += n
-                missing += m
-                if len(points):
-                    yield points
-                if i % 50 == 0:
-                    print(f"Canopy blocks {i:,}/{len(buckets):,}, {total:,} markers", flush=True)
-            print(
-                f"{source.path.stem}: {labeled:,} labeled, {total - labeled:,} inferred markers. "
-                f"{missing:,} unclassified points lack a ground height.",
-                flush=True,
-            )
+        keys = partition(folder, info, source, self.operations[source.crs.to_wkt()], self.bbox, self.cancelled)
         check_raw(info)
+        return keys
+
+    def ground(self, llh):
+        return ground_heights(llh, self.index, self.cache, self.operations, self.scale)
+
+    def build_block(self, folder, key, infer):
+        if self.cancelled():
+            raise CancelledError("Canopy block interrupted")
+        rows, owned = neighbors(folder, key, infer)
+        points, labeled, missing = select(
+            rows, owned, self.bbox, infer, self.ground, self.settings["max_height"]
+        )
+        models = list(canopy_mesh.models(points, self.settings["radius"], self.cancelled))
+        return len(points), labeled, missing, models
 
 
-def export(args, config, sources, operations, index, cache, verify):
+def ordered_jobs(pool, work, jobs, limit):
+    """Keep at most limit tasks queued and consume results in input order."""
+    if pool is None:
+        for job in jobs:
+            yield job, work(*job)
+        return
+
+    jobs = iter(jobs)
+    pending = deque((job, pool.submit(work, *job)) for job in islice(jobs, limit))
+    while pending:
+        job, future = pending.popleft()
+        yield job, future.result()
+        next_job = next(jobs, None)
+        if next_job is not None:
+            pending.append((next_job, pool.submit(work, *next_job)))
+
+
+def model_blocks(root, config, sources, pool, partition_source, build_block, workers):
+    files = config["split"]["files"]
+    partitions = ((root / str(i), source, files[str(source.path)])
+                  for i, source in enumerate(sources) if str(source.path) in files)
+    for (folder, source, info), keys in ordered_jobs(pool, partition_source, partitions, workers):
+        total = labeled = missing = 0
+        blocks = ((folder, key, info["infer"]) for key in keys)
+        for i, (_, (count, n, m, models)) in enumerate(
+            ordered_jobs(pool, build_block, blocks, workers), 1
+        ):
+            total += count
+            labeled += n
+            missing += m
+            if count:
+                yield count, models
+            if i % 50 == 0:
+                print(f"Canopy {source.path.stem}: {i:,}/{len(keys):,} blocks, {total:,} markers", flush=True)
+        shutil.rmtree(folder)
+        print(
+            f"{source.path.stem}: {labeled:,} labeled, {total - labeled:,} inferred markers. "
+            f"{missing:,} unclassified points lack a ground height.",
+            flush=True,
+        )
+
+
+def export(args, config, sources, open_processors, verify):
     """Publish a complete companion only. A finished SQLite can retry the export."""
     dest = companion(args.output)
     signature = source_prep.key(config)
@@ -248,10 +300,13 @@ def export(args, config, sources, operations, index, cache, verify):
         dependencies()
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
             staged = Path(tmp) / "canopy.3tz"
-            with closing(chunks(config, sources, operations, index, cache)) as points:
-                count = canopy_mesh.write_archive(
-                    staged, points, config["split"]["radius"], signature, args.canopy_limit
-                )
+            with tempfile.TemporaryDirectory(prefix="dem2tak-points-") as scratch:
+                with open_processors() as (pool, partition_source, build_block):
+                    blocks = model_blocks(
+                        Path(scratch), config, sources, pool, partition_source, build_block, args.workers
+                    )
+                    with closing(blocks):
+                        count = canopy_mesh.write_archive(staged, blocks, signature, args.canopy_limit)
             verify(config["sources"])
             for info in config["split"]["files"].values():
                 check_raw(info)

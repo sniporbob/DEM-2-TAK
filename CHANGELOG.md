@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.0-rc10
+
+- Use `--workers` to process canopy source files and spatial blocks in parallel, including vegetation selection and mesh generation. Write the indexed 3TZ in source and block order.
+
 ## 1.6.0-rc9
 
 - Keep the configured worker count for all download hosts, including Rockyweb.

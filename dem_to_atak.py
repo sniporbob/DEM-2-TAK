@@ -11,6 +11,7 @@ from concurrent.futures import ProcessPoolExecutor, TimeoutError as FutureTimeou
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 import hashlib
 import json
 import math
@@ -35,7 +36,7 @@ import canopy
 from check_output import check_output_folder, reject_gvfs_output
 from sqlite_io import connect_database, recover_output_if_needed, VFS_CHOICES
 
-VERSION = "1.6.0-rc9"
+VERSION = "1.6.0-rc10"
 DEFAULT_COMMIT_EVERY = 250
 DEFAULT_OPEN_FILES = 4
 DEFAULT_GDAL_CACHE_MB = 256
@@ -43,6 +44,7 @@ DEFAULT_VERTICAL_CRS = "EPSG:5703"
 BOUNDS_PAD_DEG = 0.001
 DEFAULT_BATCH_SIZE = 8
 _WORKER = None
+_CANOPY_WORKER = None
 
 
 def default_workers():
@@ -673,19 +675,23 @@ def compute_record(task, config, index, operations, cache, progress=None, cancel
     return tile_key(task), blob
 
 
-def worker_init(config, grids_dir, open_files, cache_mb, cancel, progress_queue):
-    """Each spawned worker owns its GDAL handles and PROJ operations."""
-    global _WORKER
+def worker_operations(config, grids_dir, cache_mb):
     if hasattr(signal, "SIGINT"):
         signal.signal(signal.SIGINT, signal.SIG_IGN)
     gdal.UseExceptions()
     gdal.SetCacheMax(cache_mb * 1024 * 1024)
     core.register_grids(grids_dir)
+    return {crs: Transformer.from_pipeline(info["pipeline"])
+            for crs, info in config["operations"].items()}
+
+
+def worker_init(config, grids_dir, open_files, cache_mb, cancel, progress_queue):
+    """Each spawned worker owns its GDAL handles and PROJ operations."""
+    global _WORKER
+    operations = worker_operations(config, grids_dir, cache_mb)
     progress_queue.cancel_join_thread()  # Diagnostics must never delay worker shutdown.
     sources = [Source(Path(s["path"]), CRS.from_wkt(s["crs_wkt"]), tuple(s["bounds"]), s)
                for s in config["sources"]]
-    operations = {crs: Transformer.from_pipeline(info["pipeline"])
-                  for crs, info in config["operations"].items()}
     _WORKER = {"config": config, "index": SourceIndex(sources), "operations": operations,
                "cache": DatasetCache(open_files), "cancel": cancel, "progress_queue": progress_queue}
 
@@ -902,15 +908,56 @@ def process_job(args, db, job, config, sources, operations, regions, started):
             db.close()
 
 
-def export_canopy(args, config, sources, operations):
+def canopy_worker_init(config, ground, grids_dir, open_files, cache_mb, cancel):
+    global _CANOPY_WORKER
+    os.environ["RAYON_NUM_THREADS"] = "1"  # Lazrs uses Rayon to decode LAZ.
+    operations = worker_operations(config, grids_dir, cache_mb)
+    _CANOPY_WORKER = canopy.Processor(
+        config, SourceIndex(ground), DatasetCache(open_files), operations, cancel.is_set
+    )
+
+
+def partition_canopy_source(folder, source, info):
+    return _CANOPY_WORKER.partition_source(folder, source, info)
+
+
+def build_canopy_block(folder, key, infer):
+    return _CANOPY_WORKER.build_block(folder, key, infer)
+
+
+@contextmanager
+def canopy_processors(args, config, sources, operations):
     files = config["split"]["files"]
-    index = SourceIndex([s for s in sources if str(s.path) not in files])
-    cache = DatasetCache(args.open_files)
-    try:
-        return canopy.export(args, config, sources, operations, index, cache, saved_sources)
-    finally:
-        cache.close()
-        index.close()
+    ground = [source for source in sources if str(source.path) not in files]
+    if args.workers == 1:
+        index = SourceIndex(ground)
+        cache = DatasetCache(args.open_files)
+        try:
+            processor = canopy.Processor(config, index, cache, operations)
+            yield None, processor.partition_source, processor.build_block
+        finally:
+            cache.close()
+            index.close()
+        return
+
+    context = multiprocessing.get_context("spawn")
+    cancel = context.Event()
+    with one_native_thread_per_worker():
+        pool = ProcessPoolExecutor(
+            max_workers=args.workers, mp_context=context, initializer=canopy_worker_init,
+            initargs=(config, ground, str(args.grids_dir.resolve()), args.open_files, args.gdal_cache_mb, cancel),
+        )
+        try:
+            print(f"Canopy export using up to {args.workers} workers.", flush=True)
+            yield pool, partition_canopy_source, build_canopy_block
+        finally:
+            cancel.set()
+            pool.shutdown(wait=True, cancel_futures=True)
+
+
+def export_canopy(args, config, sources, operations):
+    open_processors = partial(canopy_processors, args, config, sources, operations)
+    return canopy.export(args, config, sources, open_processors, saved_sources)
 
 
 def run(args):
@@ -1108,7 +1155,7 @@ def parse_args(argv=None):
     p.add_argument("--gdal-cache-mb", type=int, default=DEFAULT_GDAL_CACHE_MB,
                    help="GDAL block cache per worker in MiB (default: 256); not a total RAM limit")
     p.add_argument("--workers", type=int, default=default_workers(),
-                   help="Compute processes (default: up to 4, reserving one available CPU); one SQLite writer")
+                   help="Terrain and canopy compute processes (default: up to 4, reserving one available CPU)")
     p.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE,
                    help="Maximum tiles/source contributions per task (default 8); coarse tasks are smaller")
     p.add_argument("--prefetch-factor", type=int, default=4,

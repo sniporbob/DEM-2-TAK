@@ -19,9 +19,10 @@ from pyproj import CRS, Transformer
 import canopy
 import canopy_mesh as mesh
 import dem_to_atak as batch
-from test_batch import native_query
+from test_batch import create_dem, native_query
 
 SCI = importlib.util.find_spec("scipy") is not None
+LAZ = SCI and importlib.util.find_spec("laspy") and importlib.util.find_spec("lazrs")
 SPLIT = SCI and shutil.which("pdal") and importlib.util.find_spec("laspy")
 
 
@@ -97,7 +98,8 @@ class SplitTest(unittest.TestCase):
         color = gdal.Open(str(self.root / "texture.png")).ReadAsArray()
         self.assertTrue(np.all(color == np.array([83, 164, 82, 255])[:, None, None]))
         chunks = [np.tile(p, (8001, 1))] + [p] * 9
-        n = mesh.write_archive(self.arc, chunks, 0.54, "hash", 0)
+        blocks = ((len(chunk), mesh.models(chunk, 0.54)) for chunk in chunks)
+        n = mesh.write_archive(self.arc, blocks, "hash", 0)
         self.assertEqual(n, 16020)
         self.assertEqual(len(inspect(self.arc)), n)
 
@@ -116,17 +118,68 @@ class SplitTest(unittest.TestCase):
         rows["llh"] = rows["xyz"]
         rows["cls"] = [1, 1, 1, 1, 1, 6, 5]
         rows["multi"] = True
-        buckets = {}
         for i in (0, 1):
-            path = self.root / str(i)
+            path = canopy.bucket_path(self.root, (i, 0))
             rows[(rows["xyz"][:, 0] // 100) == i].tofile(path)
-            buckets[i, 0] = path
         points = []
-        for k in buckets:
-            b, owned = canopy.neighbors(buckets, k, True)
+        for i in (0, 1):
+            b, owned = canopy.neighbors(self.root, (i, 0), True)
             p, _, _ = canopy.select(b, owned, (89, -1, 100, 1), True, lambda xyz: np.zeros(len(xyz)), 28)
             points.extend(p[:, 0])
         self.assertEqual(sorted(points), [90, 99, 100])
+
+    @unittest.skipUnless(LAZ, "SciPy and laspy[lazrs] required")
+    def test_parallel_canopy_matches_serial_and_cleans_up_on_limit(self):
+        import laspy
+
+        bbox = (-83.84, 35.93, -83.81, 35.96)
+        tr = Transformer.from_crs(4326, 32617, always_xy=True)
+        x, y = tr.transform(-83.825, 35.945)
+        x = int(x // canopy.BLOCK * canopy.BLOCK)
+        ground = self.root / "ground.tif"
+        create_dem(ground, bbox, 100, 32617)
+        sources = []
+        files = {}
+        for i, classes in enumerate(([1, 1, 1, 5], [3, 4, 5, 5])):
+            raster = self.root / f"roofs{i}.tif"
+            create_dem(raster, bbox, 120, 32617)
+            sources.append(batch.inspect_source(raster))
+            raw = raster.with_suffix(".laz")
+            las = laspy.create(point_format=6, file_version="1.4")
+            las.x = x + np.array([-1.0, 0.1, 0.6, 101.0])
+            las.y = np.full(4, y + i)
+            las.z = np.full(4, 110.0)
+            las.classification = np.array(classes, dtype="u1")
+            las.number_of_returns = np.full(4, 2, dtype="u1")
+            las.return_number = np.ones(4, dtype="u1")
+            las.write(raw)
+            stat = raw.stat()
+            files[str(raster)] = dict(
+                path=str(raw), size=stat.st_size, mtime=stat.st_mtime_ns, z_scale=1.0,
+                classes={str(k): classes.count(k) for k in set(classes)}, infer=i == 0,
+            )
+        sources.append(batch.inspect_source(ground))
+        args = batch.parse_args(
+            [str(ground), str(self.db), "--vertical-crs", "HAE", "--workers", "1",
+             "--grids-dir", str(self.root / "grids")]
+        )
+        batch.resolve_settings(args)
+        config, operations = batch.make_config(sources, bbox, "crop", args)
+        config["split"] = dict(files=files, radius=0.54, max_height=None, vegetation="auto")
+
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(batch.export_canopy(args, config, sources, operations), 8)
+            serial = self.arc.read_bytes()
+            self.arc.unlink()
+            args.workers = 2
+            args.canopy_limit = 1
+            with self.assertRaisesRegex(ValueError, "canopy-limit"):
+                batch.export_canopy(args, config, sources, operations)
+            self.assertFalse(self.arc.exists())
+            args.canopy_limit = 0
+            self.assertEqual(batch.export_canopy(args, config, sources, operations), 8)
+        self.assertEqual(self.arc.read_bytes(), serial)
+        self.assertEqual(len(inspect(self.arc)), 8)
 
     def cloud(self, roofs=True, labels=True):
         import laspy
@@ -166,11 +219,11 @@ class SplitTest(unittest.TestCase):
         self.assertFalse(self.db.exists() or self.arc.exists())
         self.assertEqual(self.run_job(*opts, "--stop-after", "1")["state"], "paused")
         with self.assertRaisesRegex(ValueError, "canopy-limit"):
-            self.run_job("--resume", "--canopy-limit", "1")
+            self.run_job("--resume", "--canopy-limit", "1", "--workers", "2")
         self.assertFalse(self.arc.exists())
         with self.assertRaisesRegex(ValueError, "Frozen canopy"):
             self.run_job("--resume", "--canopy-radius", "0.4")
-        self.assertEqual(self.run_job("--resume", "--pdal", "missing")["markers"], 3)
+        self.assertEqual(self.run_job("--resume", "--pdal", "missing", "--workers", "2")["markers"], 3)
         self.assertEqual(len(inspect(self.arc)), 3)
         self.assertEqual(self.run_job("--resume")["markers"], 3)
         tr = Transformer.from_crs(32617, 4326, always_xy=True)
