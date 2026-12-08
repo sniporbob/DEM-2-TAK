@@ -2,7 +2,7 @@
 
 Build offline elevation layers for ATAK from USGS elevation GeoTIFFs or LAS/LAZ point clouds. The converter runs on the computer. Import the finished files onto the phone.
 
-<img src=https://github.com/sniporbob/DEM-2-TAK/blob/v1.6.0-rc10/Readme_Images/DTEDL2vs1mDEM.png>
+<img src=Readme_Images/DTEDL2vs1mDEM.png>
 
 ## KNOWN ISSUES
 
@@ -14,7 +14,7 @@ In V1.6.0 the ability to handle both downloading and building terrain has been a
 Support for LAS/LAZ files has been added.
 New types of terrain generation options have been added, including an experimental split version to build ground and building as part of the terrain, and vegetation as a cloud of green 3D triangles.
 
-<img src=https://github.com/sniporbob/DEM-2-TAK/blob/v1.6.0-rc10/Readme_Images/LidarGroundBuildingTrees.png>
+<img src=Readme_Images/LidarGroundBuildingTrees.png>
 
 ## 1. Choose what to build
 
