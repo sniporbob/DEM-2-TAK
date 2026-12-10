@@ -10,9 +10,7 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 
 ## New
 
-In V1.6.0 the ability to handle both downloading and building terrain has been added.
-Support for LAS/LAZ files has been added.
-New types of terrain generation options have been added, including a `split` version to combine ground and buildings as part of the terrain, and vegetation as a cloud of green 3D triangles.
+In V1.7.0 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
 
 <img src=Readme_Images/LidarGroundBuildingTrees.png>
 
