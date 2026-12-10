@@ -73,6 +73,8 @@ Run from the project folder. Substitute your folder or URL list for the example 
 
 To check coverage and tile counts first, add `--plan` to your command. A plan can download files and prepare cloud rasters. Run again without `--plan` to build the output.
 
+**To speed up processing**, append `--workers 7` to the below commands. Substitute 7 with a number close to the number of CPU threads on your computer. 7 is a good number for a quad core with hyperthreading (8 threads total).
+
 ### Ground elevation
 
 For a downloaded USGS bare-earth DEM, point the converter at the TIFF folder or use its URL list.
@@ -123,7 +125,7 @@ Import `Terrain_and_roofs.sqlite` and, if generated, `Terrain_and_roofs.3tz`. La
 
 Copy the finished SQLite to the phone and import it in ATAK. For split mode, import the companion 3TZ as well. Turn off overlapping terrain layers when checking the new layer. Tilt the map to inspect the relief and any vegetation overlay.
 
-If you choose **Use in place**, keep the files at their imported locations. The finished files work offline.
+It is recommended to use the files in place during import. This prevents extra copies of large files. If you choose **Use in place**, keep the files at their imported locations. Moving or deleting them removes them from ATAK. The finished files work offline.
 
 ## Continue a job or get help
 
