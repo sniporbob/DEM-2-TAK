@@ -4,6 +4,10 @@ Build offline elevation layers for ATAK from USGS elevation GeoTIFFs or LAS/LAZ 
 
 <img src=Readme_Images/DTEDL2vs1mDEM.png>
 
+Trees point clouds can be generated using `split` mode from lidar data:
+
+<img src=Readme_Images/LidarGroundBuildingTrees.png>
+
 ## KNOWN ISSUES
 
 There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrain import, upgrade to a more recent 5.7 build, or use a newer version of ATAK.
@@ -11,8 +15,6 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 ## New
 
 In V1.7.0 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
-
-<img src=Readme_Images/LidarGroundBuildingTrees.png>
 
 ## 1. Choose what to build
 
