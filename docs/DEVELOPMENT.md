@@ -5,6 +5,10 @@
 | File / directory | Purpose |
 | --- | --- |
 | `dem_to_atak.py` | Public DEM conversion, update and resume CLI. |
+| `canopy.py` | Split manifest, LAS processing, canopy selection and staged companion publication. |
+| `canopy_mesh.py` | Indexed textured tetrahedra, spatial hierarchy and 3TZ encoding. |
+| `cloud_zoom.py` | Geographic sample spacing and area-weighted zoom selection. |
+| `source_prep.py` | USGS HTTPS download cache and optional PDAL cloud rasterization. |
 | `terrain_core.py` | Numerical sampling, coordinate transforms and native PNG encoding. |
 | `sqlite_io.py` | Consistent VFS connections and interrupted-journal recovery. |
 | `check_output.py` | Standard-library-only destination write/locking probe. |
@@ -20,6 +24,10 @@ pins pyproj 3.7.1 for Ubuntu 22.04/24.04 consistency. Do not upgrade a working
 conversion environment mid-job.
 
 ## Run tests
+
+Install the optional split dependencies from the README for real split-cloud tests.
+
+Put the PDAL CLI on PATH to include the LAS and LAZ integration tests. The download tests use simulated HTTP responses and run without PDAL.
 
 From the project root, fetch the two small legacy grid fixtures (about
 5.7 MiB), then run the suite:

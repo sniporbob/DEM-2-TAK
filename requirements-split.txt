@@ -1,0 +1,3 @@
+# Optional --cloud split. Install python3-scipy with apt in the GDAL/NumPy
+# system environment (see README). No Python PDAL bindings are needed.
+laspy[lazrs]==2.7.0

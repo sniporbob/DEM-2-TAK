@@ -5,12 +5,16 @@ It does not relicense dependencies or downloaded elevation/grid data.
 
 | Component | Project / license information | Use here |
 | --- | --- | --- |
+| ATAK Building Converter | [MIT notice](docs/BUILDING_CONVERTER_LICENSE.txt) | Archive and texture conventions adapted for split-mode point markers. |
+| [laspy](https://github.com/laspy/laspy) and [lazrs](https://github.com/laz-rs/laz-rs) | See upstream licenses | Stream LAS/LAZ for split mode. Installed separately. |
+| [SciPy](https://scipy.org/) | See upstream license | Local searches for canopy inference. Installed separately. |
+| PDAL | [PDAL project and license](https://github.com/PDAL/PDAL) | Optional external CLI for gridding LAS/LAZ clouds. |
 | GDAL | [GDAL project](https://gdal.org/), [license notices](https://github.com/OSGeo/gdal/blob/master/LICENSE.TXT) | Read georeferenced rasters and masks. Installed separately. |
 | NumPy | [NumPy license](https://numpy.org/doc/stable/license.html) | Raster interpolation and array operations. Installed separately. |
 | pyproj | [pyproj project](https://pyproj4.github.io/pyproj/), [license](https://github.com/pyproj4/pyproj/blob/main/LICENSE) | Python coordinate-transformation interface. Installed separately. |
 | PROJ | [PROJ project](https://proj.org/), [license](https://github.com/OSGeo/PROJ/blob/master/COPYING) | Coordinate/datum transformation implementation and database. Supplied by the environment or pyproj wheel. |
 | SQLite | [SQLite copyright](https://sqlite.org/copyright.html) | Database storage through Python's standard library. |
-| USGS DEMs | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) | User-supplied source elevations; DEM files are not redistributed in this repository. Retain source product metadata/credits when sharing derived terrain. |
+| USGS DEMs and point clouds | [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) | User-supplied source elevations; DEM files are not redistributed in this repository. Retain source product metadata/credits when sharing derived terrain. |
 | NOAA/other PROJ grids | [PROJ-data](https://github.com/OSGeo/PROJ-data), [CDN index](https://cdn.proj.org/) | Downloaded separately as required; consult each grid's source/license metadata. Production automatic downloads require PROJ to identify them as open-license and directly downloadable. |
 
 `tests/fixtures/nadcon_convergence.json` contains a small numerical regression

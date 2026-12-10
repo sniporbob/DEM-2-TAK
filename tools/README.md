@@ -2,7 +2,7 @@
 
 ## Check the converter environment
 
-From the project root with the environment active:
+From the project root, use the same Python interpreter you use for conversion.
 
 ```bash
 python tools/check_environment.py
