@@ -12,7 +12,7 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 
 In V1.6.0 the ability to handle both downloading and building terrain has been added.
 Support for LAS/LAZ files has been added.
-New types of terrain generation options have been added, including an experimental split version to build ground and building as part of the terrain, and vegetation as a cloud of green 3D triangles.
+New types of terrain generation options have been added, including a `split` version to combine ground and buildings as part of the terrain, and vegetation as a cloud of green 3D triangles.
 
 <img src=Readme_Images/LidarGroundBuildingTrees.png>
 
@@ -20,7 +20,7 @@ New types of terrain generation options have been added, including an experiment
 
 | What you want in ATAK | Use | Files to import |
 | --- | --- | --- |
-| Bare-earth terrain | [Ground elevation](#ground-elevation) from a 1-meter DEM or ground-classified LAS/LAZ | SQLite |
+| Bare-earth terrain (used for <a href=https://github.com/sniporbob/TAK-Building-Converter>TAK-Building-Converter</a> | [Ground elevation](#ground-elevation) from a 1-meter DEM or ground-classified LAS/LAZ | SQLite |
 | Terrain with roofs and tree canopy baked into elevation | [Surface elevation](#surface-elevation) from LAS/LAZ | SQLite |
 | Ground and roofs with vegetation you can turn on or off separately | [Terrain and separate vegetation](#terrain-and-separate-vegetation) from LAS/LAZ, optionally with a bare-earth DEM | SQLite and a vegetation 3TZ if generated |
 
