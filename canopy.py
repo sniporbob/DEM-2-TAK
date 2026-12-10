@@ -22,16 +22,6 @@ HALO = 4
 RECORD = np.dtype([("xyz", "<f8", 3), ("llh", "<f8", 3), ("cls", "u1"), ("multi", "?")])
 
 
-def dependencies():
-    try:
-        import laspy
-        from scipy.spatial import cKDTree  # noqa: F401 - load native library before opening SQLite
-    except ImportError as exc:
-        raise RuntimeError("Split mode needs laspy[lazrs] and SciPy. See README.md.") from exc
-    if not laspy.LazBackend.detect_available():
-        raise RuntimeError("Install laspy[lazrs] from requirements-split.txt for split mode")
-
-
 def companion(output):
     return output.with_suffix(".3tz")
 
@@ -64,8 +54,8 @@ def plan(sources, args):
         )
         if not bins.get("6"):
             print("WARNING: No classified roofs in this source. Buildings are not inferred.", flush=True)
-    if not files or len(files) == len(sources):
-        raise ValueError("Split crop needs both a cloud and overlapping ground coverage.")
+    if len(files) == len(sources):
+        raise ValueError("Split crop needs class 2 ground or overlapping bare-earth DEM coverage.")
     print(
         f"Companion {companion(args.output)}: up to {upper:,} candidate returns before crop/filter "
         f"({168 * upper / 2**20:,.1f} MiB geometry, plus archive overhead). No thinning.",
@@ -297,7 +287,10 @@ def export(args, config, sources, open_processors, verify):
             except (zipfile.BadZipFile, ValueError, KeyError):
                 pass
             raise ValueError(f"Refusing to replace unrelated canopy archive: {dest}")
-        dependencies()
+        if not config["split"]["files"]:
+            verify(config["sources"])
+            return 0
+        source_prep.check_split_dependencies()
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
             staged = Path(tmp) / "canopy.3tz"
             with tempfile.TemporaryDirectory(prefix="dem2tak-points-") as scratch:

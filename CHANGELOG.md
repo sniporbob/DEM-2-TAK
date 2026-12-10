@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
+
 ## 1.6.0-rc10
 
 - Use `--workers` to process canopy source files and spatial blocks in parallel, including vegetation selection and mesh generation. Write the indexed 3TZ in source and block order.

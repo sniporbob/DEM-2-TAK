@@ -189,6 +189,10 @@ class Preparation(unittest.TestCase):
                 self.job(base,"--update")
             self.assertAlmostEqual(native_query(self.db,lon,lat,17),110,places=1)
             self.assertAlmostEqual(native_query(self.db,lon+.0005,lat,17),z,places=1)
+        # Replacing the cloud with one lacking class 2 must reveal the saved DEM.
+        self.cloud(110, code=1)
+        self.job(src,"--cloud","ground","--update")
+        self.assertAlmostEqual(native_query(self.db,lon,lat,17),60,places=1)
 
     @unittest.skipUnless(shutil.which("pdal"), "Install optional PDAL CLI for integration tests")
     def test_default_surface_and_mixed_folder(self):
@@ -198,9 +202,13 @@ class Preparation(unittest.TestCase):
         self.assertAlmostEqual(native_query(self.db,lon,lat,17),140,places=1)
         base = self.root/"base.tif"
         create_dem(base,(lon-.0007,lat-.0007,lon+.0007,lat+.0007),50,32617)
-        ordinary = self.root/"ordinary.sqlite"
-        self.job(self.root,db=ordinary)
-        self.assertAlmostEqual(native_query(ordinary,lon,lat,17),50,places=1)
+        for mode, expected in [(None, 140), ("ground", 110), ("surface", 140)]:
+            with self.subTest(mode=mode):
+                output = self.root/f"mixed_{mode}.sqlite"
+                options = ["--cloud",mode] if mode else []
+                self.job(self.root,*options,db=output)
+                self.assertAlmostEqual(native_query(output,lon,lat,17),expected,places=1)
+                self.assertAlmostEqual(native_query(output,lon+.0005,lat,17),50,places=1)
         self.list.write_text(base.name+"\n"+src.name)
         self.job(self.list,"--update")
         self.assertAlmostEqual(native_query(self.db,lon,lat,17),140,places=1)

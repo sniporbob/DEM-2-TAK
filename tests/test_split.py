@@ -239,6 +239,67 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(self.arc.read_bytes(), b"unrelated")
 
     @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
+    def test_split_lidar_ground_and_dem_gaps(self):
+        import laspy
+
+        self.cloud(labels=False)
+        raw = self.src
+        las = laspy.read(raw)
+        # Leave a gap inside the LAZ footprint, wider than ground interpolation.
+        gap = (las.classification == 2) & (las.x > 245020) & (las.y < 3980011)
+        las.withheld[gap] = 1
+        las.write(raw)
+        tr = Transformer.from_crs(32617, 4326, always_xy=True)
+        west, south = tr.transform(244980, 3979980)
+        east, north = tr.transform(245365, 3980065)
+        tiff = self.root / "fallback.tif"
+        create_dem(tiff, (west, south, east, north), 109.5, 32617)
+        self.src = self.root / "inputs.txt"
+        self.src.write_text(tiff.name + "\n" + raw.name + "\n")
+        opts = ["--cloud", "split", "--min-zoom", "17", "--max-zoom", "17", "--workers", "2"]
+        # The three class 1 returns are high enough only above lidar ground.
+        self.assertEqual(self.run_job(*opts)["markers"], 3)
+        for x, y, elevation in [(6, 6, 100), (16, 16, 120), (26, 6, 109.5), (45, 45, 109.5)]:
+            self.assertAlmostEqual(native_query(self.db, *tr.transform(245000+x, 3980000+y), 17), elevation)
+
+        # A cloud without usable class 2 still contributes roofs above the TIFF.
+        las.withheld[las.classification == 2] = 1
+        las.write(raw)
+        self.db = self.root / "dem_ground.sqlite"
+        self.assertEqual(self.run_job(*opts)["markers"], 0)
+        for offset, elevation in [(6, 109.5), (16, 120)]:
+            self.assertAlmostEqual(
+                native_query(self.db, *tr.transform(245000+offset, 3980000+offset), 17), elevation
+            )
+
+        # A crop entirely in the TIFF can still produce terrain from the mixed list.
+        self.db = self.root / "dem_crop.sqlite"
+        crop = (*tr.transform(245250, 3980000), *tr.transform(245280, 3980030))
+        self.assertEqual(self.run_job("--cloud", "split", "--min-zoom", "16",
+                                      "--bbox", *map(str, crop))["markers"], 0)
+        self.assertAlmostEqual(native_query(self.db, *tr.transform(245265, 3980015), 16), 109.5)
+        self.assertFalse(self.db.with_suffix(".3tz").exists())
+
+    @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
+    def test_all_withheld_cloud_falls_back_to_tiff_in_every_mode(self):
+        import laspy
+
+        self.cloud()
+        las = laspy.read(self.src)
+        las.withheld = np.ones(len(las.points), dtype="u1")
+        las.write(self.src)
+        lon, lat = Transformer.from_crs(32617, 4326, always_xy=True).transform(245015, 3980015)
+        tiff = self.root / "base.tif"
+        create_dem(tiff, (lon-.001, lat-.001, lon+.001, lat+.001), 85, 32617)
+        self.src = self.root
+        for mode in ("ground", "surface", "split"):
+            with self.subTest(mode=mode):
+                self.db = self.root / f"{mode}.sqlite"
+                self.run_job("--cloud", mode, "--min-zoom", "16")
+                self.assertAlmostEqual(native_query(self.db, lon, lat, 16), 85)
+                self.assertFalse(self.db.with_suffix(".3tz").exists())
+
+    @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
     def test_no_buildings_and_no_labels(self):
         self.cloud(roofs=False, labels=False)
         self.assertEqual(self.run_job("--cloud", "split")["markers"], 3)

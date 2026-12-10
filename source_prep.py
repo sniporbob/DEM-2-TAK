@@ -90,7 +90,7 @@ def signature(path, suffix):
 def transfer(url, path, stop, on_start=None):
     part = path.with_suffix(".part")
     state = path.with_suffix(".etag")
-    headers = {"Accept-Encoding": "identity", "User-Agent": "DEM-2-TAK/1.6"}
+    headers = {"Accept-Encoding": "identity", "User-Agent": "DEM-2-TAK/1.7"}
     size = part.stat().st_size if part.exists() else 0
     tag = state.read_text() if state.exists() else ""
     if size and re.fullmatch(r'"[^"\r\n]*"', tag):
@@ -264,6 +264,16 @@ def parallel(label, items, workers, task):
     return results
 
 
+def check_split_dependencies():
+    try:
+        import laspy
+        from scipy.spatial import cKDTree  # noqa: F401 - load native library before opening SQLite
+    except ImportError as exc:
+        raise RuntimeError("Split mode needs laspy[lazrs] and SciPy. See README.md.") from exc
+    if not laspy.LazBackend.detect_available():
+        raise RuntimeError("Install laspy[lazrs] from requirements-split.txt for split mode")
+
+
 def pdal(exe, *args, pipeline=None):
     job = subprocess.run([exe, *args], input=json.dumps(pipeline) if pipeline else None,
                          text=True, capture_output=True)
@@ -373,8 +383,8 @@ def retained_stages(path, mode):
 
 def retained_count(report):
     count = json.loads(report.read_text())["stages"]["filters.stats"]["statistic"][0]["count"]
-    if type(count) is not int or count <= 0:
-        raise ValueError("No retained returns for density estimate")
+    if type(count) is not int or count < 0:
+        raise ValueError("Invalid retained return count")
     return count
 
 
@@ -388,7 +398,7 @@ def save_count(folder, count):
 def cached_count(target):
     try:
         count = int((target.parent / "returns.txt").read_text(encoding="ascii"))
-        if count > 0:
+        if count >= 0:
             return count
     except (FileNotFoundError, ValueError):
         pass
@@ -407,7 +417,7 @@ def backfill_count(path, target, args, mode):
         save_count(target.parent, retained_count(report))
 
 
-def rasterize(path, cache, args, version):
+def rasterize(path, cache, args, version, allow_empty=False):
     stat = path.stat()
     mode = args.cloud or "surface"
     identity = key(["roofs", str(path)]) if mode == "split" else key(str(path))
@@ -418,11 +428,14 @@ def rasterize(path, cache, args, version):
     target = cache/"rasters"/stamp/(path.stem+".tif")
     with exclusive(target):
         if target.is_file():
+            count = cached_count(target)
+            if count == 0 and mode != "split" and not allow_empty:
+                raise ValueError(f"No valid {mode} samples; check point classifications")
             if mode == "split":
                 info = json.loads((target.parent/"cloud.json").read_text())
-                if cached_count(target) is None:
+                if count is None:
                     save_count(target.parent, info["density"])
-            elif args.max_zoom is None and cached_count(target) is None:
+            elif args.max_zoom is None and count is None:
                 backfill_count(path, target, args, mode)
             return target
         summary = json.loads(pdal(args.pdal, "info", "--summary", str(path)))["summary"]
@@ -433,9 +446,10 @@ def rasterize(path, cache, args, version):
         if mode == "split":
             stages.extend([{"type": "filters.stats", "dimensions": "Classification", "count": "Classification"},
                            {"type": "filters.expression", "expression": "Classification == 6"}])
-            grid["allow_empty"] = True
         else:
             stages.append({"type": "filters.stats", "dimensions": "Z"})
+        if mode == "split" or allow_empty:
+            grid["allow_empty"] = True
         with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
             output = Path(tmp)/"grid.tif"
             stages.append(dict(type="writers.gdal", filename=str(output), **grid,
@@ -456,7 +470,7 @@ def rasterize(path, cache, args, version):
                 raise ValueError("Unexpected PDAL raster dimensions")
             valid = sum(np.count_nonzero(mask.ReadAsArray(0, y, width, min(128, height-y)))
                         for y in range(0, height, 128))
-            if not valid and mode != "split":
+            if not valid and mode != "split" and not allow_empty:
                 raise ValueError(f"No valid {mode} samples; check point classifications")
             mask = band = ds = None
             count = retained_count(report)
@@ -467,9 +481,12 @@ def rasterize(path, cache, args, version):
                 info = dict(path=str(path), size=stat.st_size, mtime=stat.st_mtime_ns,
                             z_scale=factor*HEIGHT_SCALES[args.height_units], classes=classes, density=count)
                 (target.parent/"cloud.json").write_text(json.dumps(info))
-            spacing = args.resolution * math.sqrt(width*height/count)
-            print(f"{path.name}: {count:,} {mode} returns, approximate spacing {spacing:.2f} m. "
-                  f"{100*valid/(width*height):.1f}% of raster cells valid after interpolation.", flush=True)
+            if count:
+                spacing = args.resolution * math.sqrt(width*height/count)
+                print(f"{path.name}: {count:,} {mode} returns, approximate spacing {spacing:.2f} m. "
+                      f"{100*valid/(width*height):.1f}% of raster cells valid after interpolation.", flush=True)
+            else:
+                print(f"{path.name}: no usable {mode} returns.", flush=True)
             if args.despike is not None:
                 clean = Path(tmp)/"filtered.tif"
                 changed = despike(output, clean, args.despike / HEIGHT_SCALES[args.height_units])
@@ -484,7 +501,7 @@ def rasterize(path, cache, args, version):
     return target
 
 
-def prepare(args, local_paths):
+def prepare(args, local_paths, existing_dem=False):
     """Return only requested rasters, in deterministic priority order."""
     args.cloud_paths = set()
     root = args.input.resolve()
@@ -493,7 +510,7 @@ def prepare(args, local_paths):
     if root.is_dir():
         iterator = root.rglob("*") if args.recursive else root.iterdir()
         grids = args.grids_dir.resolve()
-        rasters, clouds = [], []
+        paths = []
         for item in iterator:
             suffix = item.suffix.lower()
             if suffix not in CLOUD | RASTER or not item.is_file():
@@ -501,12 +518,8 @@ def prepare(args, local_paths):
             p = item.resolve()
             if cache in p.parents or grids in p.parents or ".dem2tak" in p.parts:
                 continue
-            (clouds if suffix in CLOUD else rasters).append(p)
-        if not args.cloud and rasters and clouds:
-            print("Mixed folder: selecting TIFFs only. Use --cloud surface to select clouds, "
-                  "or a text list to include both.", flush=True)
-        paths = sorted(clouds + rasters if args.cloud == "split" else clouds if args.cloud or not rasters else rasters,
-                       key=lambda p: (str(p).casefold(), str(p)))
+            paths.append(p)
+        paths.sort(key=lambda p: (str(p).casefold(), str(p)))
     elif root.suffix.lower() == ".txt":
         paths = []
         for line in root.read_text(encoding="utf-8-sig").splitlines():
@@ -525,13 +538,13 @@ def prepare(args, local_paths):
         paths = local_paths(root)
     paths = list(dict.fromkeys(paths))
     if not paths:
-        raise ValueError("No matching inputs. For a LAS/LAZ folder use --cloud ground or --cloud surface")
+        raise ValueError("No matching TIFF, LAS or LAZ inputs")
     clouds = [p for p in paths if p.suffix.lower() in CLOUD]
     if args.despike is not None and (not clouds or args.cloud in ("ground", "split")):
         raise ValueError("--despike requires surface LAS/LAZ inputs")
-    if args.cloud and not clouds:
-        raise ValueError("--cloud requires LAS/LAZ inputs")
     if clouds:
+        if args.cloud == "split" and not args.plan:
+            check_split_dependencies()
         if args.pdal == "pdal" and not shutil.which(args.pdal):
             user_pdal = Path.home() / ".local" / "bin" / "pdal"
             if shutil.which(str(user_pdal)):
@@ -552,26 +565,27 @@ def prepare(args, local_paths):
         print(f"Minimum interval between file request starts: {schedule.interval:g}s", flush=True)
         parallel("Download", list(by_host_turns(remote)), args.download_workers, partial(download, schedule=schedule))
     if clouds:
+        fallback = [p for p in paths if p.suffix.lower() not in CLOUD]
         def convert(path, stop):
             if stop.is_set():
                 raise RuntimeError("Preparation interrupted")
             try:
-                return rasterize(path, cache, args, version)
+                return rasterize(path, cache, args, version, allow_empty=bool(fallback) or existing_dem)
             except (RuntimeError, ValueError, KeyError, OverflowError) as exc:
                 raise ValueError(f"{path.name}: {exc}") from exc
         rasters = parallel("Rasterize", clouds, args.cloud_workers, convert)
         args.cloud_paths = set(rasters)
-        fallback = [p for p in paths if p.suffix.lower() not in CLOUD]
-        if args.cloud == "split" and not fallback:
-            ground = copy.copy(args)
-            ground.cloud, ground.window_size = "ground", 3
+        if args.cloud == "split":
             usable = [p for p, r in zip(clouds, rasters)
                       if json.loads((r.parent/"cloud.json").read_text())["classes"].get("2")]
-            if not usable:
+            if usable:
+                ground = copy.copy(args)
+                ground.cloud, ground.window_size = "ground", 3
+                ground_rasters = parallel("Ground", usable, args.cloud_workers,
+                                          lambda p, stop: rasterize(p, cache, ground, version))
+                rasters.extend(ground_rasters)
+            elif not fallback:
                 raise ValueError("Split mode needs ground. Include a matching bare-earth DEM or class 2 returns")
-            print("No DEM supplied. Using class 2 IDW ground beneath building heights.", flush=True)
-            fallback = parallel("Ground", usable, args.cloud_workers,
-                                lambda p, stop: rasterize(p, cache, ground, version))
         if fallback:
             print(f"Using {len(fallback):,} DEM(s) as fallback below cloud rasters.", flush=True)
         return rasters + fallback

@@ -45,7 +45,7 @@ At most four workers run by default, with five seconds between starts. Rockyweb 
 
 ## Cloud inputs and zoom
 
-Clouds default to surface mode. In a mixed folder, the default selects TIFFs. Explicit `--cloud ground` and `--cloud surface` select clouds from folders, while a text list can supply both types for fallback. Split mode selects both file types in a mixed folder. Cloud rasters take priority where valid, with DEMs filling gaps. Use matching datum and coverage.
+Clouds default to surface mode. In all modes, a folder or text list can contain both LAS/LAZ and elevation TIFFs. Valid lidar elevations take priority over TIFFs regardless of input order. Ground mode grids class 2 returns. Surface mode uses the highest retained returns. Each mode samples the TIFF wherever its gridded lidar elevation is missing. Supply sources with compatible datums and units.
 
 The finest zoom defaults to 16 for raster-only jobs. For LAS/LAZ, auto zoom uses the retained return spacing, the cloud raster cell size and the latitude. Older cached rasters may need one pass to count returns. Override the choice with `--max-zoom 17` or another integer. Each extra zoom can roughly quadruple the number of finest-level tiles. The point spacing estimate and height encoding precision do not establish survey accuracy.
 
@@ -57,7 +57,7 @@ Use `--despike 12` to lower narrow peaks more than 12 meters above the local ref
 
 ## Split mode
 
-Split mode uses a supplied bare-earth DEM or class 2 cloud returns for ground, then overlays non-withheld class 6 building heights. Any selected vegetation is stored in a matching 3TZ, with one opaque green tetrahedron per return. Bridge decks are excluded from the building raster.
+Split mode grids non-withheld class 2 lidar returns to build the ground surface. Wherever that surface has no valid elevation, including gaps within a cloud footprint, it uses a supplied bare-earth DEM if available. The SQLite overlays non-withheld class 6 building heights on that ground. Vegetation inference measures height above the same ground surface. Any selected vegetation is stored in a matching 3TZ, with one opaque green tetrahedron per return. Bridge decks are excluded from the building raster.
 
 | `--vegetation` | Selection per input file |
 | --- | --- |
@@ -115,7 +115,7 @@ The defaults below apply to new jobs. Resume and update inherit stored database 
 | `OUTPUT` | Required | New terrain SQLite path. Existing outputs require resume or update. | `python dem_to_atak.py data /mnt/atak/output/Terrain.sqlite` |
 | `-h`, `--help` | — | Show built-in usage. | `python dem_to_atak.py --help` |
 | `--version` | — | Print the converter version and exit. | `python dem_to_atak.py --version` |
-| `--cloud` | Surface for clouds | Choose ground, surface, or split mode. Split also includes TIFFs in mixed folders. | `--cloud ground` |
+| `--cloud` | Surface for clouds | Choose ground, surface, or split mode. All three use available TIFFs to fill lidar gaps. | `--cloud ground` |
 | `--vegetation` | `auto` | Split selection by file. Choose `auto`, `classified` or `infer`. | `--cloud split --vegetation classified` |
 | `--canopy-radius` | 0.54 m | Split pyramid center-to-vertex distance, 0.01–10 meters. | `--cloud split --canopy-radius 0.4` |
 | `--canopy-max-height` | Unlimited | Maximum inferred height above local ground in meters. Labeled points are unaffected. | `--cloud split --canopy-max-height 28` |

@@ -36,7 +36,7 @@ import canopy
 from check_output import check_output_folder, reject_gvfs_output
 from sqlite_io import connect_database, recover_output_if_needed, VFS_CHOICES
 
-VERSION = "1.6.0-rc10"
+VERSION = "1.7.0"
 DEFAULT_COMMIT_EVERY = 250
 DEFAULT_OPEN_FILES = 4
 DEFAULT_GDAL_CACHE_MB = 256
@@ -440,6 +440,8 @@ def choose_zoom(args, sources, bbox):
         count = source_prep.cached_count(source.path)
         if count is None:
             raise ValueError("Cloud density cache missing. Repeat the command or specify --max-zoom.")
+        if count == 0:
+            continue
         samples.append((math.sqrt(area/count), area*fraction, (south+north)/2))
     if samples:
         args.max_zoom, reason = cloud_zoom.select(samples, args.resolution, args.min_zoom)
@@ -989,7 +991,6 @@ def run(args):
         if not args.plan:
             if canopy.companion(args.output).exists():
                 raise ValueError("Companion .3tz already exists. Choose a new SQLite filename.")
-            canopy.dependencies()
     if args.resume:
         split = (json.loads(pending["config"]) if pending else previous).get("split")
         if (args.cloud == "split" or args.canopy_requested or args.canopy_limit) and not split:
@@ -1033,14 +1034,15 @@ def run(args):
                 "written": snapshot["state"]["written"], "total": snapshot["state"]["total"]}
     else:
         resolve_settings(args, previous, defer_zoom=True)
-        incoming = catalog(source_prep.prepare(args, input_paths))
+        existing_dem = bool(previous) and any("cloud" not in s for s in previous["sources"])
+        incoming = catalog(source_prep.prepare(args, input_paths, existing_dem=existing_dem))
         if len({source_key(s.fingerprint) for s in incoming}) != len(incoming):
             raise ValueError("Duplicate versions of the same cloud in input")
         modes = {s.fingerprint["cloud_mode"] for s in incoming if "cloud" in s.fingerprint}
         if previous:
             modes.update(s["cloud_mode"] for s in previous["sources"] if "cloud" in s)
         if args.cloud == "split":
-            modes.discard("ground")  # optional LAZ-only ground beneath roofs
+            modes.discard("ground")  # Class 2 ground beneath split-mode roofs
         if len(modes) > 1:
             raise ValueError("Keep surface and ground clouds in separate databases. Repeat --cloud ground for ground updates")
         request = {"input": str(args.input.resolve()), "recursive": args.recursive}
