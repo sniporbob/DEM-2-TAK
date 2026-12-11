@@ -284,9 +284,24 @@ def pdal(exe, *args, pipeline=None):
     return job.stdout
 
 
+def crs_wkt(info):
+    srs = info.get("srs") or {}
+    return srs.get("compoundwkt") or srs.get("wkt")
+
+
+def cloud_summary(path, executable):
+    summary = json.loads(pdal(executable, "info", "--summary", str(path)))["summary"]
+    if not crs_wkt(summary):
+        # PDAL can expose the spatial reference only in the LAS reader metadata.
+        metadata = summary.get("metadata") or {}
+        if not crs_wkt(metadata):
+            metadata = json.loads(pdal(executable, "info", "--metadata", str(path))).get("metadata") or {}
+        summary["srs"] = metadata.get("srs")
+    return summary
+
+
 def grid_spec(summary, args):
-    srs = summary.get("srs") or {}
-    wkt = srs.get("compoundwkt") or srs.get("wkt")
+    wkt = crs_wkt(summary)
     if not wkt:
         raise ValueError("Missing CRS; assign the correct projected CRS to the cloud first")
     crs = CRS(wkt)
@@ -438,7 +453,7 @@ def rasterize(path, cache, args, version, allow_empty=False):
             elif args.max_zoom is None and count is None:
                 backfill_count(path, target, args, mode)
             return target
-        summary = json.loads(pdal(args.pdal, "info", "--summary", str(path)))["summary"]
+        summary = cloud_summary(path, args.pdal)
         factor, grid = grid_spec(summary, args)
         stages = retained_stages(path, mode)
         if factor != 1:

@@ -106,6 +106,36 @@ class Preparation(unittest.TestCase):
         with self.assertRaises(ValueError):
             prep.grid_spec(summary,args)
 
+    def test_crs_in_las_reader_metadata(self):
+        args = batch.parse_args(["a", "b"])
+        batch.resolve_settings(args)
+        metadata = {"srs": {"compoundwkt": CRS("EPSG:6432+6360").to_wkt(),
+                            "wkt": CRS("EPSG:6432").to_wkt()}}
+        for location in ("summary", "nested metadata", "metadata query", "missing"):
+            with self.subTest(location=location):
+                summary = dict(bounds=dict(minx=3244000, miny=1477000, maxx=3244010, maxy=1477010),
+                               num_points=100)
+                if location == "summary":
+                    summary.update(metadata)
+                elif location == "nested metadata":
+                    summary["metadata"] = metadata
+                else:
+                    summary["srs"] = {}
+                response = [json.dumps({"summary": summary})]
+                if location in ("metadata query", "missing"):
+                    response.append(json.dumps({"metadata": metadata if location == "metadata query" else {}}))
+                with patch.object(prep, "pdal", side_effect=response) as pdal:
+                    result = prep.cloud_summary("tile.laz", args.pdal)
+                self.assertEqual([c.args[2] for c in pdal.call_args_list],
+                                 ["--summary"] if len(response) == 1 else ["--summary", "--metadata"])
+                if location == "missing":
+                    with self.assertRaisesRegex(ValueError, "Missing CRS"):
+                        prep.grid_spec(result, args)
+                else:
+                    scale, grid = prep.grid_spec(result, args)
+                    self.assertAlmostEqual(scale, 1200/3937)
+                    self.assertEqual(CRS(grid["override_srs"]).to_epsg(), 6432)
+
     def cloud(self, height, code=2):
         points = self.root/"points.csv"
         with points.open("w") as out:
