@@ -4,6 +4,7 @@
 
 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
 - Read the LAS/LAZ coordinate system from PDAL's reader metadata when the summary omits it. Use the tagged vertical units when combining lidar with elevation TIFFs.
+- Register local transformation grids before measuring source footprints. Resume older jobs with their saved footprints when the source files and native georeferencing still match.
 
 ## 1.6.0-rc10
 

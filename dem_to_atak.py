@@ -385,6 +385,12 @@ def read_snapshot(path, vfs="default"):
         raise ValueError("This file is not a resumable/updateable converter database: " + str(error)) from error
 
 
+def same_source(current, registered):
+    # A newly available PROJ grid can move the derived WGS84 footprint
+    # without changing any input files or their native georeferencing.
+    return same({**current, "bounds": registered["bounds"]}, registered)
+
+
 def saved_sources(fingerprints, supplied=None):
     """Reopen registered rasters; omitted inputs never silently remove sources."""
     supplied = supplied or {}
@@ -396,10 +402,10 @@ def saved_sources(fingerprints, supplied=None):
         except (OSError, RuntimeError) as error:
             raise ValueError("Registered source is unavailable; keep original TIFFs at their recorded paths: "
                              + fingerprint["path"]) from error
-        if not same(source.fingerprint, fingerprint):
+        if not same_source(source.fingerprint, fingerprint):
             raise ValueError("A registered source changed. Include it in a new --update input after finishing "
                              "the current job: " + fingerprint["path"])
-        result.append(source)
+        result.append(Source(source.path, source.crs, tuple(fingerprint["bounds"]), fingerprint))
     return result
 
 
@@ -470,7 +476,7 @@ def prepare_update(args, previous, incoming):
     old = {source_key(s): s for s in previous["sources"]}
     incoming_map = {path_key(s.path): s for s in incoming}
     changed = [s for s in incoming if source_key(s.fingerprint) not in old or
-               not same(s.fingerprint, old[source_key(s.fingerprint)])]
+               not same_source(s.fingerprint, old[source_key(s.fingerprint)])]
     changed_keys = {source_key(s.fingerprint) for s in changed}
     unchanged = saved_sources([s for s in previous["sources"] if source_key(s) not in changed_keys],
                               incoming_map)
@@ -979,6 +985,7 @@ def run(args):
         raise ValueError("Resume/update requested but the output database does not exist")
     if snapshot and snapshot["job"] and not args.resume:
         raise ValueError("A conversion/update is unfinished. Resume that frozen job before starting a new --update")
+    core.register_grids(args.grids_dir)
     previous = json.loads(snapshot["state"]["config"]) if snapshot and snapshot["state"] else None
     pending = snapshot["job"] if snapshot else None
     resuming = bool(args.resume and pending)

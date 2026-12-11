@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import sqlite3
 import tempfile
@@ -147,6 +148,30 @@ class UpdateTests(unittest.TestCase):
         result = self.run_job(self.args(extra=["--update"]))
         self.assertEqual(result["state"], "unchanged")
         self.assertEqual(before, file_hash(self.out))
+
+    def test_saved_source_footprint_survives_a_grid_change(self):
+        create_dem(self.inputs / "a.tif", LEFT, 100, 32616)
+        paused = self.run_job(self.args(create=True, extra=["--stop-after", "1"]))
+        self.assertEqual(paused["state"], "paused")
+        snapshot = batch.read_snapshot(self.out)
+        saved = json.loads(snapshot["job"]["config"])["sources"]
+        original = batch.inspect_source
+        grids = self.root / "grids"
+
+        def shifted_footprint(path):
+            self.assertIn(str(grids), batch.datadir.get_data_dir().split(os.pathsep))
+            source = original(path)
+            bounds = tuple(coordinate + .000003 for coordinate in source.bounds)
+            return batch.Source(path, source.crs, bounds, {**source.fingerprint, "bounds": bounds})
+
+        with patch.object(batch, "inspect_source", side_effect=shifted_footprint):
+            resumed = self.run_job(self.args(extra=["--resume", "--grids-dir", str(grids)]))
+            self.assertEqual(resumed["state"], "complete")
+            before = file_hash(self.out)
+            updated = self.run_job(self.args(extra=["--update", "--grids-dir", str(grids)]))
+            self.assertEqual(updated["state"], "unchanged")
+            self.assertEqual(before, file_hash(self.out))
+        self.assertEqual(json.loads(batch.read_snapshot(self.out)["state"]["config"])["sources"], saved)
 
     def test_update_plan_does_not_write_existing_database(self):
         self.base()
