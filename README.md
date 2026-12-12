@@ -14,7 +14,7 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 
 ## New
 
-In V1.7.0 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
+In V1.7.0 Alpha 4 - Adding `--infer-roofs` to a job that will be using `--cloud split` will attempt to autodetect building roofs. The converter uses coherent roof planes from unclassified LiDAR returns to raise the SQLite terrain and keeps those returns out of the vegetation 3TZ.
 
 ## 1. Choose what to build
 
