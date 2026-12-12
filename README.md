@@ -14,7 +14,9 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 
 ## New
 
-In V1.7.0 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
+In V1.7.0 Alpha 5 - Adding `-canopy-format obj` to a command using `--cloud split` will export 3D models used for vegetation as .obj that can be used with TAKX. For an existing split build, repeat the original build command with `--resume --canopy-format obj` to export vegetation without rebuilding the SQLite. 3TZ remains the default.
+
+In TAKX, use 3D Model Import on each ZIP in the generated *_vegetation_obj folder. Keep each ZIP intact because its comment carries the map position and absolute height.
 
 ## 1. Choose what to build
 
