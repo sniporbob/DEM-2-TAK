@@ -14,6 +14,7 @@ import zipfile
 import numpy as np
 
 import canopy_mesh
+import canopy_obj
 import source_prep
 import terrain_core as core
 
@@ -22,7 +23,13 @@ HALO = 4
 RECORD = np.dtype([("xyz", "<f8", 3), ("llh", "<f8", 3), ("cls", "u1"), ("multi", "?")])
 
 
-def companion(output):
+def output_format(args, settings):
+    return args.canopy_format or settings.get("format", "3tz")
+
+
+def companion(output, format_name="3tz"):
+    if format_name == "obj":
+        return output.with_name(f"{output.stem}_vegetation_obj")
     return output.with_suffix(".3tz")
 
 
@@ -63,11 +70,10 @@ def plan(sources, args):
             print(f"WARNING: No classified roofs in this source. {message}", flush=True)
     if len(files) == len(sources):
         raise ValueError("Split crop needs class 2 ground or overlapping bare-earth DEM coverage.")
-    print(
-        f"Companion {companion(args.output)}: up to {upper:,} candidate returns before crop/filter "
-        f"({168 * upper / 2**20:,.1f} MiB geometry, plus archive overhead). No thinning.",
-        flush=True,
-    )
+    format_name = output_format(args, {})
+    estimate = f" ({168 * upper / 2**20:,.1f} MiB geometry, plus archive overhead)" if format_name == "3tz" else ""
+    print(f"Companion {companion(args.output, format_name)}: up to {upper:,} candidate returns before crop/filter"
+          f"{estimate}.", flush=True)
     settings = dict(
         files=files,
         radius=args.canopy_radius,
@@ -76,6 +82,8 @@ def plan(sources, args):
     )
     if args.infer_roofs:
         settings["infer_roofs"] = True
+    if format_name == "obj":
+        settings["format"] = format_name
     return settings
 
 
@@ -239,15 +247,17 @@ class Processor:
     def ground(self, llh):
         return ground_heights(llh, self.index, self.cache, self.operations, self.scale)
 
-    def build_block(self, folder, key, infer):
+    def build_block(self, folder, key, infer, format_name):
         if self.cancelled():
             raise CancelledError("Canopy block interrupted")
         rows, owned = neighbors(folder, key, infer)
         points, labeled, missing = select(
             rows, owned, self.bbox, infer, self.ground, self.settings["max_height"]
         )
-        models = list(canopy_mesh.models(points, self.settings["radius"], self.cancelled))
-        return len(points), labeled, missing, models
+        payload = points if format_name == "obj" else list(
+            canopy_mesh.models(points, self.settings["radius"], self.cancelled)
+        )
+        return len(points), labeled, missing, payload
 
 
 def ordered_jobs(pool, work, jobs, limit):
@@ -267,21 +277,21 @@ def ordered_jobs(pool, work, jobs, limit):
             pending.append((next_job, pool.submit(work, *next_job)))
 
 
-def model_blocks(root, config, sources, pool, partition_source, build_block, workers):
+def model_blocks(root, config, sources, pool, partition_source, build_block, workers, format_name):
     files = config["split"]["files"]
     partitions = ((root / str(i), source, files[str(source.path)])
                   for i, source in enumerate(sources) if str(source.path) in files)
     for (folder, source, info), keys in ordered_jobs(pool, partition_source, partitions, workers):
         total = labeled = missing = 0
-        blocks = ((folder, key, info["infer"]) for key in keys)
-        for i, (_, (count, n, m, models)) in enumerate(
+        blocks = ((folder, key, info["infer"], format_name) for key in keys)
+        for i, (_, (count, n, m, payload)) in enumerate(
             ordered_jobs(pool, build_block, blocks, workers), 1
         ):
             total += count
             labeled += n
             missing += m
             if count:
-                yield count, models
+                yield count, payload
             if i % 50 == 0:
                 print(f"Canopy {source.path.stem}: {i:,}/{len(keys):,} blocks, {total:,} markers", flush=True)
         shutil.rmtree(folder)
@@ -294,40 +304,50 @@ def model_blocks(root, config, sources, pool, partition_source, build_block, wor
 
 def export(args, config, sources, open_processors, verify):
     """Publish a complete companion only. A finished SQLite can retry the export."""
-    dest = companion(args.output)
+    format_name = output_format(args, config["split"])
+    dest = companion(args.output, format_name)
     signature = source_prep.key(config)
-    with source_prep.exclusive(dest.with_suffix(".3tz.build")):
-        if dest.exists():
+    with source_prep.exclusive(companion(args.output).with_suffix(".3tz.build")):
+        if dest.exists() or dest.is_symlink():
             try:
-                with zipfile.ZipFile(dest) as arc:
-                    extras = json.loads(arc.read("tileset.json"))["extras"]
-                    if extras["dem2tak"] == signature:
-                        print(f"Matching canopy archive already exists: {dest}", flush=True)
-                        return extras["markers"]
-            except (zipfile.BadZipFile, ValueError, KeyError):
+                if format_name == "obj":
+                    count = canopy_obj.existing_models(dest, signature)
+                else:
+                    with zipfile.ZipFile(dest) as arc:
+                        extras = json.loads(arc.read("tileset.json"))["extras"]
+                        count = extras["markers"] if extras["dem2tak"] == signature else None
+                if count is not None:
+                    print(f"Matching canopy output already exists: {dest}", flush=True)
+                    return count
+            except (OSError, zipfile.BadZipFile, ValueError, KeyError, TypeError, AttributeError):
                 pass
-            raise ValueError(f"Refusing to replace unrelated canopy archive: {dest}")
+            raise ValueError(f"Refusing to replace unrelated or incomplete canopy output: {dest}")
         if not config["split"]["files"]:
             verify(config["sources"])
             return 0
         source_prep.check_split_dependencies()
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
-            staged = Path(tmp) / "canopy.3tz"
+            staged = Path(tmp) / dest.name
             with tempfile.TemporaryDirectory(prefix="dem2tak-points-") as scratch:
                 with open_processors() as (pool, partition_source, build_block):
                     blocks = model_blocks(
-                        Path(scratch), config, sources, pool, partition_source, build_block, args.workers
+                        Path(scratch), config, sources, pool, partition_source, build_block, args.workers, format_name
                     )
                     with closing(blocks):
-                        count = canopy_mesh.write_archive(staged, blocks, signature, args.canopy_limit)
+                        if format_name == "obj":
+                            count = canopy_obj.write_models(staged, blocks, signature, args.canopy_limit,
+                                                            config["split"]["radius"])
+                        else:
+                            count = canopy_mesh.write_archive(staged, blocks, signature, args.canopy_limit)
             verify(config["sources"])
             for info in config["split"]["files"].values():
                 check_raw(info)
             if not count:
-                print("WARNING: No vegetation selected. Terrain is complete. No 3TZ written.", flush=True)
+                print("WARNING: No vegetation selected. Terrain is complete.", flush=True)
                 return 0
-            if dest.exists():
+            if dest.exists() or dest.is_symlink():
                 raise ValueError(f"Companion appeared during export: {dest}")
             staged.rename(dest)
-    print(f"{dest}: {count:,} opaque green markers, {dest.stat().st_size / 2**20:,.2f} MiB.", flush=True)
+    size = sum(path.stat().st_size for path in dest.glob("*.zip")) if format_name == "obj" else dest.stat().st_size
+    print(f"{dest}: {count:,} opaque green markers, {size / 2**20:,.2f} MiB.", flush=True)
     return count

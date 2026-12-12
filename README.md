@@ -14,7 +14,7 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 
 ## New
 
-In V1.7.0 Alpha 4 - Adding `--infer-roofs` to a job that will be using `--cloud split` will attempt to autodetect building roofs. The converter uses coherent roof planes from unclassified LiDAR returns to raise the SQLite terrain and keeps those returns out of the vegetation 3TZ.
+In V1.7.0 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
 
 ## 1. Choose what to build
 
@@ -22,7 +22,7 @@ In V1.7.0 Alpha 4 - Adding `--infer-roofs` to a job that will be using `--cloud 
 | --- | --- | --- |
 | Bare-earth terrain (used for <a href=https://github.com/sniporbob/TAK-Building-Converter>TAK-Building-Converter</a> | [Ground elevation](#ground-elevation) from a 1-meter DEM or ground-classified LAS/LAZ | SQLite |
 | Terrain with roofs and tree canopy baked into elevation | [Surface elevation](#surface-elevation) from LAS/LAZ | SQLite |
-| Ground and roofs with vegetation you can turn on or off separately | [Terrain and separate vegetation](#terrain-and-separate-vegetation) from LAS/LAZ, optionally with a bare-earth DEM | SQLite and a vegetation 3TZ if generated |
+| Ground and roofs with vegetation you can turn on or off separately | [Terrain and separate vegetation](#terrain-and-separate-vegetation) from LAS/LAZ, optionally with a bare-earth DEM | SQLite and, if generated, 3TZ or georeferenced OBJ |
 
 Terrain imports have worked on ATAK 5.6.0. If terrain import crashes on an affected ATAK 5.7 build, try a later ATAK build.
 
@@ -117,7 +117,9 @@ or
 python3 dem_to_atak.py lidar_and_geotiff_urls.txt Terrain_and_roofs.sqlite --cloud split --download-grids
 ```
 
-Import `Terrain_and_roofs.sqlite` and, if generated, `Terrain_and_roofs.3tz`. Large areas can produce large overlays. Use `--bbox WEST SOUTH EAST NORTH` to crop in longitude and latitude degrees, and `--canopy-limit` to cap the number of vegetation markers. See the [small split-mode example](docs/USAGE.md#split-mode).
+For ATAK, import `Terrain_and_roofs.sqlite` and its companion `Terrain_and_roofs.3tz` if generated. For TAKX, add `--canopy-format obj` and use **3D Model Import** on the ZIP files in `Terrain_and_roofs_vegetation_obj`. Keep the model ZIPs intact for map placement. You can [export OBJ from an existing split job](docs/USAGE.md#obj-vegetation-for-takx) without rebuilding terrain.
+
+Large areas can produce large overlays. Use `--bbox WEST SOUTH EAST NORTH` to crop in longitude and latitude degrees, and `--canopy-limit` to cap the number of vegetation markers. See the [small split-mode example](docs/USAGE.md#split-mode).
 
 `--workers` controls parallel processing for both terrain and vegetation. See [split-mode storage](docs/USAGE.md#split-mode) for temporary disk requirements.
 

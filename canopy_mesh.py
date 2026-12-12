@@ -188,6 +188,11 @@ def models(points, radius, cancelled=None):
         yield model(points[start : start + LIMIT], radius)
 
 
+def check_limit(count, limit):
+    if limit and count > limit:
+        raise ValueError("Canopy exceeds --canopy-limit. Raise it on --resume or rebuild a smaller crop.")
+
+
 def write_archive(path, blocks, signature, limit):
     leaves, entries = [], []
     count = 0
@@ -200,10 +205,7 @@ def write_archive(path, blocks, signature, limit):
 
         for markers, payloads in blocks:
             count += markers
-            if limit and count > limit:
-                raise ValueError(
-                    "Canopy exceeds --canopy-limit. Raise it on --resume or rebuild a smaller crop."
-                )
+            check_limit(count, limit)
             for blob, region in payloads:
                 name = f"models/{len(leaves)}.b3dm"
                 add(name, blob)

@@ -57,7 +57,7 @@ Use `--despike 12` to lower narrow peaks more than 12 meters above the local ref
 
 ## Split mode
 
-Split mode grids non-withheld class 2 lidar returns to build the ground surface. Wherever that surface has no valid elevation, including gaps within a cloud footprint, it uses a supplied bare-earth DEM if available. The SQLite overlays non-withheld class 6 building heights on that ground. Vegetation inference measures height above the same ground surface. Any selected vegetation is stored in a matching 3TZ, with one opaque green tetrahedron per return. Bridge decks are excluded from the building raster.
+Split mode grids non-withheld class 2 lidar returns to build the ground surface. Wherever that surface has no valid elevation, including gaps within a cloud footprint, it uses a supplied bare-earth DEM if available. The SQLite overlays non-withheld class 6 building heights on that ground. Vegetation inference measures height above the same ground surface. The companion contains one opaque green tetrahedron per selected return and defaults to 3TZ. Bridge decks are excluded from the building raster.
 
 Add `--infer-roofs` to try recovering unclassified roofs. It looks for connected planar patches among class 1 returns above nearby class 2 ground in the same LAS/LAZ file. It preserves existing labels. Accepted roof returns go into the SQLite and are excluded from vegetation inference. The detector can miss small, sparse, curved, or tile-edge roofs. Other planar objects can resemble roofs, so check a small crop first. The extra pass loads one cloud per raster worker and can temporarily write an uncompressed LAS in the cache. Reduce `--cloud-workers` if memory or disk space is limited. Use a new output filename to enable inference on a previously built area.
 
@@ -78,9 +78,19 @@ python3 dem_to_atak.py tools/Knoxville_Hybrid.txt Knoxville.sqlite --cloud split
 
 Import both files. Look near latitude 35.958435, longitude −83.919757. For a surface-only trial, use `tools/Knoxville_LPC.txt` with the surface command from the README.
 
-Budget about 160 MiB per million selected returns plus archive overhead. A plan shows an upper estimate based on full inputs, so cropped output can be much smaller. Set `TMPDIR` to a writable disk with room for temporary point data. A marker cap via `--canopy-limit` stops the export when it exceeds the limit. Increase the cap and resume if you want to complete that export.
+For 3TZ, budget about 160 MiB per million selected returns plus archive overhead. A plan shows an upper estimate based on full inputs, so cropped output can be much smaller. Set `TMPDIR` to a writable disk with room for temporary point data. A marker cap via `--canopy-limit` stops the export when it exceeds the limit. Increase the cap and resume if you want to complete that export.
 
-Canopy export uses `--workers` to read multiple cloud files and process spatial blocks in parallel. One process writes the indexed 3TZ. More workers can keep more files' temporary point data in `TMPDIR` and use more memory. You can change `--workers` when resuming an unfinished canopy export.
+Canopy export uses `--workers` to read multiple cloud files and process spatial blocks in parallel. One process writes the companion. More workers can keep more files' temporary point data in `TMPDIR` and use more memory. You can change `--workers` when resuming an unfinished canopy export.
+
+### OBJ vegetation for TAKX
+
+Add `--canopy-format obj` to a new split job. To export OBJ from a completed split SQLite, use the original input path and run with `--resume`. Keep the original lidar and cached rasters available.
+
+```bash
+python3 dem_to_atak.py tools/Knoxville_Hybrid.txt Knoxville.sqlite --resume --canopy-format obj
+```
+
+Use TAKX **3D Model Import** on each ZIP in `Knoxville_vegetation_obj`. Keep each ZIP intact. It contains an OBJ, its material and texture, and the absolute placement in the ZIP comment. Import the terrain SQLite as usual. OBJ models load as separate meshes. Start with a small crop when checking model placement and performance.
 
 ## Resume and update
 
@@ -121,6 +131,7 @@ The defaults below apply to new jobs. Resume and update inherit stored database 
 | `--infer-roofs` | Off | Split mode. Infer roofs from supported planar class 1 returns above local class 2 ground. | `--cloud split --infer-roofs` |
 | `--vegetation` | `auto` | Split selection by file. Choose `auto`, `classified` or `infer`. | `--cloud split --vegetation classified` |
 | `--canopy-radius` | 0.54 m | Split pyramid center-to-vertex distance, 0.01–10 meters. | `--cloud split --canopy-radius 0.4` |
+| `--canopy-format` | `3tz` | Split vegetation format. Choose `3tz` or georeferenced `obj` model ZIPs. Resume uses the original choice unless overridden. | `--cloud split --canopy-format obj` |
 | `--canopy-max-height` | Unlimited | Maximum inferred height above local ground in meters. Labeled points are unaffected. | `--cloud split --canopy-max-height 28` |
 | `--canopy-limit` | 0 (unlimited) | Abort export above this marker count. Increase on resume. | `--cloud split --canopy-limit 5000000` |
 | `--despike` | Off | Lower narrow surface peaks exceeding a local difference in meters. May remove real objects. | `--despike 12` |

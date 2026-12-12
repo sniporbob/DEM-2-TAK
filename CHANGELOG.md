@@ -2,6 +2,7 @@
 
 ## 1.7.0
 
+- Add `--canopy-format obj` for georeferenced vegetation meshes packaged for TAKX 3D model import. Existing split jobs can export OBJ on resume.
 - Add opt-in split-mode roof inference from connected planar class 1 returns. Route inferred roof returns into the SQLite and exclude them from the vegetation 3TZ.
 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
 - Read the LAS/LAZ coordinate system from PDAL's reader metadata when the summary omits it. Use the tagged vertical units when combining lidar with elevation TIFFs.

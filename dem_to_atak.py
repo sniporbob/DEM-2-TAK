@@ -929,8 +929,8 @@ def partition_canopy_source(folder, source, info):
     return _CANOPY_WORKER.partition_source(folder, source, info)
 
 
-def build_canopy_block(folder, key, infer):
-    return _CANOPY_WORKER.build_block(folder, key, infer)
+def build_canopy_block(folder, key, infer, format_name):
+    return _CANOPY_WORKER.build_block(folder, key, infer, format_name)
 
 
 @contextmanager
@@ -994,13 +994,14 @@ def run(args):
         if args.update:
             raise ValueError("Split pairs need a separate rebuild. --update could leave the canopy out of sync.")
         if args.output.suffix.lower() != ".sqlite":
-            raise ValueError("Split mode requires a .sqlite output with a matching .3tz companion.")
+            raise ValueError("Split mode requires a .sqlite output filename.")
         if not args.plan:
-            if canopy.companion(args.output).exists():
-                raise ValueError("Companion .3tz already exists. Choose a new SQLite filename.")
+            dest = canopy.companion(args.output, canopy.output_format(args, {}))
+            if dest.exists() or dest.is_symlink():
+                raise ValueError(f"Companion already exists: {dest}. Choose a new SQLite filename.")
     if args.resume:
         split = (json.loads(pending["config"]) if pending else previous).get("split")
-        if (args.cloud == "split" or args.canopy_requested or args.canopy_limit) and not split:
+        if (args.cloud == "split" or args.canopy_requested or args.canopy_limit or args.canopy_format) and not split:
             raise ValueError("Existing database is not a split pair.")
         if split:
             if (args.cloud not in (None, "split") or args.despike is not None or
@@ -1134,12 +1135,14 @@ def parse_args(argv=None):
     p.add_argument("--max-zoom", type=max_zoom_option, metavar="auto|N", default=None,
                    help="Finest zoom (0-22). Default auto uses cloud density, 16 for rasters, or saved zoom on resume/update")
     p.add_argument("--cloud", choices=["ground", "surface", "split"],
-                   help="Surface (default), ground, or split: terrain + roofs SQLite and 3TZ vegetation")
+                   help="Surface (default), ground, or split: terrain + roofs SQLite and separate vegetation")
     p.add_argument("--vegetation", choices=["auto","classified","infer"],
                    help="Split: auto uses class 3/4/5, inferring only for unlabeled files. Infer supplements labels")
     p.add_argument("--infer-roofs", action="store_true",
                    help="Split: infer roofs from connected planar class 1 returns before vegetation selection")
     p.add_argument("--canopy-radius", type=float, help="Split pyramid center-to-vertex distance in meters (default 0.54)")
+    p.add_argument("--canopy-format", choices=["3tz", "obj"],
+                   help="Split vegetation output: 3tz (default) or georeferenced OBJ model ZIPs for TAKX")
     p.add_argument("--canopy-max-height", type=float,
                    help="Maximum inferred height above local bare earth in meters (default unlimited)")
     p.add_argument("--canopy-limit", type=int, default=0, help="Abort companion export above this marker count (0 unlimited)")
@@ -1183,7 +1186,8 @@ def parse_args(argv=None):
     if args.infer_roofs and args.cloud != "split" and not args.resume:
         p.error("--infer-roofs requires --cloud split")
     if args.cloud != "split" and not args.resume and (args.vegetation or args.canopy_radius is not None or
-                                                       args.canopy_max_height is not None or args.canopy_limit):
+                                                       args.canopy_max_height is not None or args.canopy_limit or
+                                                       args.canopy_format):
         p.error("canopy options require --cloud split")
     args.canopy_requested = {k: v for k, v in (("vegetation", args.vegetation),
                                                ("radius", args.canopy_radius),

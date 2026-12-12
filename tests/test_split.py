@@ -239,6 +239,51 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(self.arc.read_bytes(), b"unrelated")
 
     @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
+    def test_obj_split_resume_and_absolute_georeferencing(self):
+        self.cloud()
+        folder = self.db.with_name("test_vegetation_obj")
+        opts = ("--cloud", "split", "--canopy-format", "obj", "--max-zoom", "17")
+        self.assertEqual(self.run_job(*opts, "--stop-after", "1")["state"], "paused")
+        with self.assertRaisesRegex(ValueError, "canopy-limit"):
+            self.run_job("--resume", "--canopy-limit", "1")
+        self.assertFalse(folder.exists() or self.arc.exists())
+
+        self.assertEqual(self.run_job("--resume", "--workers", "2")["markers"], 3)
+        self.assertFalse(self.arc.exists())
+        self.assertEqual(self.run_job("--resume")["markers"], 3)
+        manifest = json.loads((folder / "canopy.json").read_text())
+        self.assertEqual(manifest["markers"], 3)
+        path, = folder.glob("*.zip")
+        with zipfile.ZipFile(path) as archive:
+            self.assertIsNone(archive.testzip())
+            placement = json.loads(archive.comment)
+            self.assertEqual(placement["altitudeMode"], "Absolute")
+            self.assertEqual(placement["location"]["altitudeRef"], "HAE")
+            self.assertEqual(placement["projection"]["srid"], 4978)
+            self.assertEqual(archive.read("canopy_texture.png"), mesh.green_texture())
+            self.assertIn(b"map_Kd canopy_texture.png", archive.read("canopy.mtl"))
+            lines = archive.read("canopy.obj").decode().splitlines()
+        vertices = np.array([line.split()[1:] for line in lines if line.startswith("v ")], dtype=float)
+        self.assertEqual(vertices.shape, (12, 3))
+        faces = np.array([[int(token.split("/")[0]) - 1 for token in line.split()[1:]]
+                          for line in lines if line.startswith("f ")])
+        self.assertEqual(faces.shape, (12, 3))
+        triangles = vertices[faces].reshape(3, 4, 3, 3)
+        centers = vertices.reshape(3, 4, 3).mean(axis=1)
+        normals = np.cross(triangles[:, :, 1] - triangles[:, :, 0], triangles[:, :, 2] - triangles[:, :, 0])
+        self.assertTrue(np.all(np.sum(normals * (triangles[:, :, 0] - centers[:, None, :]), axis=-1) > 0))
+
+        original = self.db.read_bytes()
+        self.assertEqual(self.run_job("--resume", "--canopy-format", "3tz")["markers"], 3)
+        self.assertEqual(self.db.read_bytes(), original)
+        frame = np.reshape(placement["localFrame"]["matrix"], (4, 4))
+        ecef = centers @ frame[:3, :3].T + frame[:3, 3]
+        np.testing.assert_allclose(ecef, inspect(self.arc), atol=.0001, rtol=0)
+        path.unlink()
+        with self.assertRaisesRegex(ValueError, "incomplete canopy output"):
+            self.run_job("--resume")
+
+    @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
     def test_split_lidar_ground_and_dem_gaps(self):
         import laspy
 
