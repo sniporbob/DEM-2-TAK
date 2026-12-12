@@ -14,7 +14,7 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 
 ## New
 
-In V1.7.0 Alpha 5 - Adding `-canopy-format obj` to a command using `--cloud split` will export 3D models used for vegetation as .obj that can be used with TAKX. For an existing split build, repeat the original build command with `--resume --canopy-format obj` to export vegetation without rebuilding the SQLite. 3TZ remains the default.
+In V1.7.0 Alpha 5 - Adding `--canopy-format obj` to a command using `--cloud split` will export 3D models used for vegetation as .obj that can be used with TAKX. For an existing split build, repeat the original build command with `--resume --canopy-format obj` to export vegetation without rebuilding the SQLite. 3TZ remains the default.
 
 In TAKX, use 3D Model Import on each ZIP in the generated *_vegetation_obj folder. Keep each ZIP intact because its comment carries the map position and absolute height.
 
