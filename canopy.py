@@ -29,7 +29,7 @@ def output_format(args, settings):
 
 def companion(output, format_name="3tz"):
     if format_name == "obj":
-        return output.with_name(f"{output.stem}_vegetation_obj")
+        return output.with_name(f"{output.stem}_vegetation_obj.zip")
     return output.with_suffix(".3tz")
 
 
@@ -310,10 +310,10 @@ def export(args, config, sources, open_processors, verify):
     with source_prep.exclusive(companion(args.output).with_suffix(".3tz.build")):
         if dest.exists() or dest.is_symlink():
             try:
-                if format_name == "obj":
-                    count = canopy_obj.existing_models(dest, signature)
-                else:
-                    with zipfile.ZipFile(dest) as arc:
+                with zipfile.ZipFile(dest) as arc:
+                    if format_name == "obj":
+                        count = canopy_obj.existing_archive(arc, signature)
+                    else:
                         extras = json.loads(arc.read("tileset.json"))["extras"]
                         count = extras["markers"] if extras["dem2tak"] == signature else None
                 if count is not None:
@@ -335,8 +335,8 @@ def export(args, config, sources, open_processors, verify):
                     )
                     with closing(blocks):
                         if format_name == "obj":
-                            count = canopy_obj.write_models(staged, blocks, signature, args.canopy_limit,
-                                                            config["split"]["radius"])
+                            count = canopy_obj.write_archive(staged, blocks, signature, args.canopy_limit,
+                                                             config["split"]["radius"], config["bbox"])
                         else:
                             count = canopy_mesh.write_archive(staged, blocks, signature, args.canopy_limit)
             verify(config["sources"])
@@ -348,6 +348,5 @@ def export(args, config, sources, open_processors, verify):
             if dest.exists() or dest.is_symlink():
                 raise ValueError(f"Companion appeared during export: {dest}")
             staged.rename(dest)
-    size = sum(path.stat().st_size for path in dest.glob("*.zip")) if format_name == "obj" else dest.stat().st_size
-    print(f"{dest}: {count:,} opaque green markers, {size / 2**20:,.2f} MiB.", flush=True)
+    print(f"{dest}: {count:,} opaque green markers, {dest.stat().st_size / 2**20:,.2f} MiB.", flush=True)
     return count

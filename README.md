@@ -14,9 +14,7 @@ There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrai
 
 ## New
 
-In V1.7.0 Alpha 5 - Adding `-canopy-format obj` to a command using `--cloud split` will export 3D models used for vegetation as .obj that can be used with TAKX. For an existing split build, repeat the original build command with `--resume --canopy-format obj` to export vegetation without rebuilding the SQLite. 3TZ remains the default.
-
-In TAKX, use 3D Model Import on each ZIP in the generated *_vegetation_obj folder. Keep each ZIP intact because its comment carries the map position and absolute height.
+In V1.7.0 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.
 
 ## 1. Choose what to build
 
@@ -119,7 +117,7 @@ or
 python3 dem_to_atak.py lidar_and_geotiff_urls.txt Terrain_and_roofs.sqlite --cloud split --download-grids
 ```
 
-For ATAK, import `Terrain_and_roofs.sqlite` and its companion `Terrain_and_roofs.3tz` if generated. For TAKX, add `--canopy-format obj` and use **3D Model Import** on the ZIP files in `Terrain_and_roofs_vegetation_obj`. Keep the model ZIPs intact for map placement. You can [export OBJ from an existing split job](docs/USAGE.md#obj-vegetation-for-takx) without rebuilding terrain.
+For ATAK, import `Terrain_and_roofs.sqlite` and its companion `Terrain_and_roofs.3tz` if generated. For TAKX, add `--canopy-format obj` and use **3D Model Import** on `Terrain_and_roofs_vegetation_obj.zip`. Keep the ZIP intact for map placement. You can [export OBJ from an existing split job](docs/USAGE.md#obj-vegetation-for-takx) without rebuilding terrain.
 
 Large areas can produce large overlays. Use `--bbox WEST SOUTH EAST NORTH` to crop in longitude and latitude degrees, and `--canopy-limit` to cap the number of vegetation markers. See the [small split-mode example](docs/USAGE.md#split-mode).
 

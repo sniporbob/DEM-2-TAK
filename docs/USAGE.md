@@ -90,7 +90,7 @@ Add `--canopy-format obj` to a new split job. To export OBJ from a completed spl
 python3 dem_to_atak.py tools/Knoxville_Hybrid.txt Knoxville.sqlite --resume --canopy-format obj
 ```
 
-Use TAKX **3D Model Import** on each ZIP in `Knoxville_vegetation_obj`. Keep each ZIP intact. It contains an OBJ, its material and texture, and the absolute placement in the ZIP comment. Import the terrain SQLite as usual. OBJ models load as separate meshes. Start with a small crop when checking model placement and performance.
+Use TAKX **3D Model Import** on `Knoxville_vegetation_obj.zip`. This one ZIP contains the full vegetation OBJ, its material and texture, and the absolute placement in the ZIP comment. Keep it intact and import the terrain SQLite as usual. TAKX loads the OBJ as one model. Large exports can require more memory, and the ZIP writer caps the uncompressed OBJ at about 2 GiB. Use a smaller crop if the model is too large.
 
 ## Resume and update
 
@@ -131,7 +131,7 @@ The defaults below apply to new jobs. Resume and update inherit stored database 
 | `--infer-roofs` | Off | Split mode. Infer roofs from supported planar class 1 returns above local class 2 ground. | `--cloud split --infer-roofs` |
 | `--vegetation` | `auto` | Split selection by file. Choose `auto`, `classified` or `infer`. | `--cloud split --vegetation classified` |
 | `--canopy-radius` | 0.54 m | Split pyramid center-to-vertex distance, 0.01–10 meters. | `--cloud split --canopy-radius 0.4` |
-| `--canopy-format` | `3tz` | Split vegetation format. Choose `3tz` or georeferenced `obj` model ZIPs. Resume uses the original choice unless overridden. | `--cloud split --canopy-format obj` |
+| `--canopy-format` | `3tz` | Split vegetation format. Choose `3tz` or a georeferenced `obj` model ZIP. Resume uses the original choice unless overridden. | `--cloud split --canopy-format obj` |
 | `--canopy-max-height` | Unlimited | Maximum inferred height above local ground in meters. Labeled points are unaffected. | `--cloud split --canopy-max-height 28` |
 | `--canopy-limit` | 0 (unlimited) | Abort export above this marker count. Increase on resume. | `--cloud split --canopy-limit 5000000` |
 | `--despike` | Off | Lower narrow surface peaks exceeding a local difference in meters. May remove real objects. | `--despike 12` |

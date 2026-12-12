@@ -18,6 +18,7 @@ from pyproj import CRS, Transformer
 
 import canopy
 import canopy_mesh as mesh
+import canopy_obj
 import dem_to_atak as batch
 from test_batch import create_dem, native_query
 
@@ -102,6 +103,28 @@ class SplitTest(unittest.TestCase):
         n = mesh.write_archive(self.arc, blocks, "hash", 0)
         self.assertEqual(n, 16020)
         self.assertEqual(len(inspect(self.arc)), n)
+
+    def test_obj_archive_keeps_all_batches_above_16_bit_index_range(self):
+        points = np.tile([[-83.91975, 35.95844, 244.0]], (mesh.LIMIT + 385, 1))
+        last = np.array([[-83.88, 35.96, 260.0]])
+        path = self.root / "vegetation.zip"
+        blocks = [(len(points), points), (1, last)]
+        count = canopy_obj.write_archive(path, blocks, "hash", 0, .54, (-83.93, 35.95, -83.87, 36.0))
+        self.assertEqual(count, len(points) + 1)
+        with zipfile.ZipFile(path) as archive:
+            self.assertEqual([name for name in archive.namelist() if name.endswith(".obj")], ["canopy.obj"])
+            frame = np.array(json.loads(archive.comment)["localFrame"]["matrix"]).reshape(4, 4)
+            lines = archive.read("canopy.obj").splitlines()
+        vertices = [line for line in lines if line.startswith(b"v ")]
+        faces = [line for line in lines if line.startswith(b"f ")]
+        self.assertEqual(len(vertices), 4 * count)
+        self.assertEqual(len(faces), 4 * count)
+        indices = {int(token.split(b"/")[0]) for line in faces[-4:] for token in line.split()[1:]}
+        self.assertEqual(indices, set(range(4 * count - 3, 4 * count + 1)))
+        center = np.array([line.split()[1:] for line in vertices[-4:]], dtype=float).mean(axis=0)
+        np.testing.assert_allclose(
+            center @ frame[:3, :3].T + frame[:3, 3], mesh.ecef(*last[0]), atol=.0001, rtol=0
+        )
 
     @unittest.skipUnless(SCI, "SciPy required")
     def test_inference_halo_ceiling_and_labels(self):
@@ -241,21 +264,19 @@ class SplitTest(unittest.TestCase):
     @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
     def test_obj_split_resume_and_absolute_georeferencing(self):
         self.cloud()
-        folder = self.db.with_name("test_vegetation_obj")
+        path = self.db.with_name("test_vegetation_obj.zip")
         opts = ("--cloud", "split", "--canopy-format", "obj", "--max-zoom", "17")
         self.assertEqual(self.run_job(*opts, "--stop-after", "1")["state"], "paused")
         with self.assertRaisesRegex(ValueError, "canopy-limit"):
             self.run_job("--resume", "--canopy-limit", "1")
-        self.assertFalse(folder.exists() or self.arc.exists())
+        self.assertFalse(path.exists() or self.arc.exists())
 
         self.assertEqual(self.run_job("--resume", "--workers", "2")["markers"], 3)
         self.assertFalse(self.arc.exists())
         self.assertEqual(self.run_job("--resume")["markers"], 3)
-        manifest = json.loads((folder / "canopy.json").read_text())
-        self.assertEqual(manifest["markers"], 3)
-        path, = folder.glob("*.zip")
         with zipfile.ZipFile(path) as archive:
             self.assertIsNone(archive.testzip())
+            self.assertEqual(json.loads(archive.read("canopy.json"))["markers"], 3)
             placement = json.loads(archive.comment)
             self.assertEqual(placement["altitudeMode"], "Absolute")
             self.assertEqual(placement["location"]["altitudeRef"], "HAE")
@@ -279,7 +300,7 @@ class SplitTest(unittest.TestCase):
         frame = np.reshape(placement["localFrame"]["matrix"], (4, 4))
         ecef = centers @ frame[:3, :3].T + frame[:3, 3]
         np.testing.assert_allclose(ecef, inspect(self.arc), atol=.0001, rtol=0)
-        path.unlink()
+        path.write_bytes(b"unrelated")
         with self.assertRaisesRegex(ValueError, "incomplete canopy output"):
             self.run_job("--resume")
 

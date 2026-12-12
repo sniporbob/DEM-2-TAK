@@ -1142,7 +1142,7 @@ def parse_args(argv=None):
                    help="Split: infer roofs from connected planar class 1 returns before vegetation selection")
     p.add_argument("--canopy-radius", type=float, help="Split pyramid center-to-vertex distance in meters (default 0.54)")
     p.add_argument("--canopy-format", choices=["3tz", "obj"],
-                   help="Split vegetation output: 3tz (default) or georeferenced OBJ model ZIPs for TAKX")
+                   help="Split vegetation output: 3tz (default) or one georeferenced OBJ model ZIP for TAKX")
     p.add_argument("--canopy-max-height", type=float,
                    help="Maximum inferred height above local bare earth in meters (default unlimited)")
     p.add_argument("--canopy-limit", type=int, default=0, help="Abort companion export above this marker count (0 unlimited)")
