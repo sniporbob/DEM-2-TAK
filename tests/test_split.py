@@ -300,6 +300,47 @@ class SplitTest(unittest.TestCase):
                 self.assertFalse(self.db.with_suffix(".3tz").exists())
 
     @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
+    def test_roof_inference_survives_resume_and_preserves_nearby_tree(self):
+        import laspy
+
+        points = [(x, y, 100, 2, 1) for x in range(36) for y in range(30)]
+        points += [
+            (x, y, 106 - .36*abs(x - 12), 1, 1 if 7 < y < 19 else 2)
+            for x in np.arange(6, 18.5, .5) for y in np.arange(7, 19.5, .5)
+        ]
+        rng = np.random.default_rng(12)
+        tree = rng.uniform(-1.6, 1.6, (160, 3)) + [26, 13, 106]
+        points += [(x, y, z, 1, 2) for x, y, z in tree]
+        points += [(26, 13, 109, 5, 1)]
+        x, y, z, classification, returns = np.array(points).T
+        cloud = laspy.create(point_format=6, file_version="1.4")
+        cloud.header.add_crs(CRS(32617))
+        cloud.x, cloud.y, cloud.z = x + 245000, y + 3980000, z
+        cloud.classification = classification.astype("u1")
+        cloud.number_of_returns = returns.astype("u1")
+        cloud.return_number = np.ones(len(points), dtype="u1")
+        self.src = self.root / "unclassified.laz"
+        cloud.write(self.src)
+        original = self.src.read_bytes()
+
+        opts = ("--cloud", "split", "--vegetation", "infer", "--min-zoom", "16", "--max-zoom", "17")
+        tr = Transformer.from_crs(32617, 4326, always_xy=True)
+        lon, lat = tr.transform(245012, 3980013)
+        self.run_job(*opts)
+        self.assertAlmostEqual(native_query(self.db, lon, lat, 17), 100)
+        with self.assertRaisesRegex(ValueError, "Frozen canopy"):
+            self.run_job("--resume", "--infer-roofs")
+
+        self.db = self.root / "with_roofs.sqlite"
+        self.assertEqual(self.run_job(*opts, "--infer-roofs", "--stop-after", "1")["state"], "paused")
+        self.assertGreater(self.run_job("--resume", "--workers", "2")["markers"], 100)
+        self.assertGreater(native_query(self.db, lon, lat, 17), 105)
+        markers = inspect(self.db.with_suffix(".3tz"))
+        ex, _, _ = Transformer.from_crs(4978, 32617, always_xy=True).transform(*markers.T)
+        self.assertTrue(np.all(ex > 245023))
+        self.assertEqual(self.src.read_bytes(), original)
+
+    @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
     def test_no_buildings_and_no_labels(self):
         self.cloud(roofs=False, labels=False)
         self.assertEqual(self.run_job("--cloud", "split")["markers"], 3)

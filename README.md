@@ -109,7 +109,7 @@ Import `Surface.sqlite`. If wires or narrow spikes dominate the result, see [sur
 
 ### Terrain and separate vegetation
 
-Put matching LAS/LAZ and bare-earth TIFFs in one folder or combine their URLs in one list. With LAS/LAZ alone, split mode uses ground-classified returns for the base. Buildings require class 6 labels. Vegetation can come from source labels or an estimate, depending on the data.
+Put matching LAS/LAZ and bare-earth TIFFs in one folder or combine their URLs in one list. With LAS/LAZ alone, split mode uses ground-classified returns for the base. Split mode uses class 6 building labels by default. Add `--infer-roofs` to try recovering coherent roof planes from unclassified returns. Vegetation can come from source labels or an estimate, depending on the data.
 
 ```bash
 python3 dem_to_atak.py ./project-data Terrain_and_roofs.sqlite --cloud split --download-grids

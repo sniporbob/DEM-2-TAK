@@ -435,11 +435,14 @@ def backfill_count(path, target, args, mode):
 def rasterize(path, cache, args, version, allow_empty=False):
     stat = path.stat()
     mode = args.cloud or "surface"
+    infer_roofs = mode == "split" and args.infer_roofs
     identity = key(["roofs", str(path)]) if mode == "split" else key(str(path))
     stamp = key([1, version, identity, stat.st_size, stat.st_mtime_ns, mode,
                  args.resolution, args.window_size, args.height_units, args.vertical_crs])
     if args.despike is not None:
         stamp = key([stamp, "diamond2-v1", args.despike])
+    if infer_roofs:
+        stamp = key([stamp, "infer-roofs-v1"])
     target = cache/"rasters"/stamp/(path.stem+".tif")
     with exclusive(target):
         if target.is_file():
@@ -467,6 +470,16 @@ def rasterize(path, cache, args, version, allow_empty=False):
             grid["allow_empty"] = True
         with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
             output = Path(tmp)/"grid.tif"
+            roof_indices = ()
+            if infer_roofs:
+                from roof_inference import classify_file
+
+                staged = Path(tmp) / "classified.las"
+                xy_scale = args.resolution / grid["resolution"]
+                roof_indices = classify_file(path, staged, xy_scale, factor * HEIGHT_SCALES[args.height_units])
+                if len(roof_indices):
+                    stages[0]["filename"] = str(staged)
+                print(f"{path.name}: inferred {len(roof_indices):,} roof returns.", flush=True)
             stages.append(dict(type="writers.gdal", filename=str(output), **grid,
                                output_type="idw" if mode == "ground" else "max",
                                window_size=args.window_size, data_type="float", nodata=-999999,
@@ -495,6 +508,16 @@ def rasterize(path, cache, args, version, allow_empty=False):
                 count = (classes.get("2", 0) + classes.get("6", 0)) or count
                 info = dict(path=str(path), size=stat.st_size, mtime=stat.st_mtime_ns,
                             z_scale=factor*HEIGHT_SCALES[args.height_units], classes=classes, density=count)
+                if len(roof_indices):
+                    # Canopy export replays these labels on the original LAS/LAZ.
+                    # Keep the small index and discard the temporary classified copy.
+                    temporary = Path(tmp) / "roof_indices.npy"
+                    indices_path = target.parent / temporary.name
+                    np.save(temporary, roof_indices, allow_pickle=False)
+                    temporary.replace(indices_path)
+                    index_stat = indices_path.stat()
+                    info["roof_indices"] = dict(path=str(indices_path), size=index_stat.st_size,
+                                                mtime=index_stat.st_mtime_ns, count=len(roof_indices))
                 (target.parent/"cloud.json").write_text(json.dumps(info))
             if count:
                 spacing = args.resolution * math.sqrt(width*height/count)
@@ -558,7 +581,7 @@ def prepare(args, local_paths, existing_dem=False):
     if args.despike is not None and (not clouds or args.cloud in ("ground", "split")):
         raise ValueError("--despike requires surface LAS/LAZ inputs")
     if clouds:
-        if args.cloud == "split" and not args.plan:
+        if args.cloud == "split" and (not args.plan or args.infer_roofs):
             check_split_dependencies()
         if args.pdal == "pdal" and not shutil.which(args.pdal):
             user_pdal = Path.home() / ".local" / "bin" / "pdal"

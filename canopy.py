@@ -27,10 +27,14 @@ def companion(output):
 
 
 def check_raw(info):
-    path = Path(info["path"])
-    st = path.stat()
-    if st.st_size != info["size"] or st.st_mtime_ns != info["mtime"]:
-        raise ValueError(f"Frozen cloud changed: {path}. Restore it before resuming.")
+    inputs = [info]
+    if "roof_indices" in info:
+        inputs.append(info["roof_indices"])
+    for item in inputs:
+        path = Path(item["path"])
+        st = path.stat()
+        if st.st_size != item["size"] or st.st_mtime_ns != item["mtime"]:
+            raise ValueError(f"Frozen cloud or roof index changed: {path}. Restore it before resuming.")
 
 
 def plan(sources, args):
@@ -47,13 +51,16 @@ def plan(sources, args):
         info["infer"] = infer
         files[str(s.path)] = info
         upper += labeled + (bins.get("1", 0) if infer else 0)
+        inferred_roofs = info.get("roof_indices", {}).get("count", 0)
+        roof_note = f" ({inferred_roofs:,} inferred)" if args.infer_roofs else ""
         print(
-            f"{s.path.stem}: class 6 buildings {bins.get('6', 0):,}, vegetation labels {labeled:,}, "
+            f"{s.path.stem}: class 6 buildings {bins.get('6', 0):,}{roof_note}, vegetation labels {labeled:,}, "
             f"class 1 inference {'ON' if infer else 'off'}.",
             flush=True,
         )
         if not bins.get("6"):
-            print("WARNING: No classified roofs in this source. Buildings are not inferred.", flush=True)
+            message = "No roof planes met the inference criteria." if args.infer_roofs else "Buildings are not inferred."
+            print(f"WARNING: No classified roofs in this source. {message}", flush=True)
     if len(files) == len(sources):
         raise ValueError("Split crop needs class 2 ground or overlapping bare-earth DEM coverage.")
     print(
@@ -61,12 +68,15 @@ def plan(sources, args):
         f"({168 * upper / 2**20:,.1f} MiB geometry, plus archive overhead). No thinning.",
         flush=True,
     )
-    return dict(
+    settings = dict(
         files=files,
         radius=args.canopy_radius,
         max_height=args.canopy_max_height,
         vegetation=args.vegetation,
     )
+    if args.infer_roofs:
+        settings["infer_roofs"] = True
+    return settings
 
 
 def inside(llh, bbox, margin=0):
@@ -89,6 +99,10 @@ def partition(folder, info, source, op, bbox, cancelled):
     buckets = set()
     codes = [1, 3, 4, 5, 6, 17] if info["infer"] else [3, 4, 5]
     unit = source.crs.axis_info[0].unit_conversion_factor
+    roof_indices = None
+    if info["infer"] and "roof_indices" in info:
+        roof_indices = np.load(info["roof_indices"]["path"], mmap_mode="r", allow_pickle=False)
+    offset = 0
     scanned = 0
     try:
         with laspy.open(info["path"]) as reader:
@@ -96,6 +110,12 @@ def partition(folder, info, source, op, bbox, cancelled):
                 if cancelled():
                     raise CancelledError("Canopy partition interrupted")
                 cls = np.asarray(chunk.classification)
+                if roof_indices is not None:
+                    start, end = roof_indices.searchsorted((offset, offset + len(chunk)))
+                    if start < end:
+                        cls = cls.copy()
+                        cls[roof_indices[start:end] - offset] = 6
+                    offset += len(chunk)
                 keep = np.isin(cls, codes) & (np.asarray(chunk.withheld) == 0)
                 count = np.count_nonzero(keep)
                 if not count:

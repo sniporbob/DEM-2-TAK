@@ -59,6 +59,8 @@ Use `--despike 12` to lower narrow peaks more than 12 meters above the local ref
 
 Split mode grids non-withheld class 2 lidar returns to build the ground surface. Wherever that surface has no valid elevation, including gaps within a cloud footprint, it uses a supplied bare-earth DEM if available. The SQLite overlays non-withheld class 6 building heights on that ground. Vegetation inference measures height above the same ground surface. Any selected vegetation is stored in a matching 3TZ, with one opaque green tetrahedron per return. Bridge decks are excluded from the building raster.
 
+Add `--infer-roofs` to try recovering unclassified roofs. It looks for connected planar patches among class 1 returns above nearby class 2 ground in the same LAS/LAZ file. It preserves existing labels. Accepted roof returns go into the SQLite and are excluded from vegetation inference. The detector can miss small, sparse, curved, or tile-edge roofs. Other planar objects can resemble roofs, so check a small crop first. The extra pass loads one cloud per raster worker and can temporarily write an uncompressed LAS in the cache. Reduce `--cloud-workers` if memory or disk space is limited. Use a new output filename to enable inference on a previously built area.
+
 | `--vegetation` | Selection per input file |
 | --- | --- |
 | `auto` | Use vegetation classes 3–5 when present. Otherwise infer from unclassified returns. |
@@ -116,6 +118,7 @@ The defaults below apply to new jobs. Resume and update inherit stored database 
 | `-h`, `--help` | — | Show built-in usage. | `python dem_to_atak.py --help` |
 | `--version` | — | Print the converter version and exit. | `python dem_to_atak.py --version` |
 | `--cloud` | Surface for clouds | Choose ground, surface, or split mode. All three use available TIFFs to fill lidar gaps. | `--cloud ground` |
+| `--infer-roofs` | Off | Split mode. Infer roofs from supported planar class 1 returns above local class 2 ground. | `--cloud split --infer-roofs` |
 | `--vegetation` | `auto` | Split selection by file. Choose `auto`, `classified` or `infer`. | `--cloud split --vegetation classified` |
 | `--canopy-radius` | 0.54 m | Split pyramid center-to-vertex distance, 0.01–10 meters. | `--cloud split --canopy-radius 0.4` |
 | `--canopy-max-height` | Unlimited | Maximum inferred height above local ground in meters. Labeled points are unaffected. | `--cloud split --canopy-max-height 28` |

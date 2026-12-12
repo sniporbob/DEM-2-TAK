@@ -1004,7 +1004,7 @@ def run(args):
             raise ValueError("Existing database is not a split pair.")
         if split:
             if (args.cloud not in (None, "split") or args.despike is not None or
-                    any(split[k] != v for k, v in args.canopy_requested.items())):
+                    any(split.get(k) != v for k, v in args.canopy_requested.items())):
                 raise ValueError("Frozen canopy settings changed. Build a new split pair.")
             print("Using frozen split-mode sources and canopy settings.", flush=True)
     if resuming:
@@ -1137,6 +1137,8 @@ def parse_args(argv=None):
                    help="Surface (default), ground, or split: terrain + roofs SQLite and 3TZ vegetation")
     p.add_argument("--vegetation", choices=["auto","classified","infer"],
                    help="Split: auto uses class 3/4/5, inferring only for unlabeled files. Infer supplements labels")
+    p.add_argument("--infer-roofs", action="store_true",
+                   help="Split: infer roofs from connected planar class 1 returns before vegetation selection")
     p.add_argument("--canopy-radius", type=float, help="Split pyramid center-to-vertex distance in meters (default 0.54)")
     p.add_argument("--canopy-max-height", type=float,
                    help="Maximum inferred height above local bare earth in meters (default unlimited)")
@@ -1178,12 +1180,16 @@ def parse_args(argv=None):
     p.add_argument("--download-grids", action="store_true", help="Download missing open-license PROJ datum grids over HTTPS before conversion")
     p.add_argument("--_grids-reloaded", action="store_true", help=argparse.SUPPRESS)
     args = p.parse_args(argv)
+    if args.infer_roofs and args.cloud != "split" and not args.resume:
+        p.error("--infer-roofs requires --cloud split")
     if args.cloud != "split" and not args.resume and (args.vegetation or args.canopy_radius is not None or
                                                        args.canopy_max_height is not None or args.canopy_limit):
         p.error("canopy options require --cloud split")
     args.canopy_requested = {k: v for k, v in (("vegetation", args.vegetation),
                                                ("radius", args.canopy_radius),
                                                ("max_height", args.canopy_max_height)) if v is not None}
+    if args.infer_roofs:
+        args.canopy_requested["infer_roofs"] = True
     if args.vegetation is None:
         args.vegetation = "auto"
     if args.canopy_radius is None:
