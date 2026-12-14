@@ -1,0 +1,214 @@
+[
+  {
+    "source": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/legacy/FL_OKALOOSACO_2007/LAZ/USGS_LPC_FL_OKALOOSACO_2007_000001.laz",
+    "expected": {
+      "horizontal": 2883,
+      "height": "EPSG:5703",
+      "unit": "us-survey-feet"
+    },
+    "summary": {
+      "num_points": 8903959,
+      "bounds": {
+        "maxx": 1334999.99,
+        "maxy": 569999.99,
+        "maxz": 222.6,
+        "minx": 1330000,
+        "miny": 565000.01,
+        "minz": 3.05
+      },
+      "metadata": {
+        "srs": {
+          "wkt": "PROJCS[\"NAD83(HARN) / Florida North (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101004,AUTHORITY[\"EPSG\",\"7019\"]]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",29],PARAMETER[\"central_meridian\",-84.5],PARAMETER[\"standard_parallel_1\",29.5833333333333],PARAMETER[\"standard_parallel_2\",30.75],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]",
+          "compoundwkt": "COMPD_CS[\"NAD83(HARN) / Florida North (ftUS) + unknown\",PROJCS[\"NAD83(HARN) / Florida North (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101004,AUTHORITY[\"EPSG\",\"7019\"]]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",29],PARAMETER[\"central_meridian\",-84.5],PARAMETER[\"standard_parallel_1\",29.5833333333333],PARAMETER[\"standard_parallel_2\",30.75],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]],VERT_CS[\"NAVD88 height (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005,AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Up\",UP],AUTHORITY[\"EPSG\",\"6360\"]]]"
+        }
+      },
+      "srs": {
+        "wkt": "PROJCS[\"NAD83(HARN) / Florida North (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101004,AUTHORITY[\"EPSG\",\"7019\"]]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",29],PARAMETER[\"central_meridian\",-84.5],PARAMETER[\"standard_parallel_1\",29.5833333333333],PARAMETER[\"standard_parallel_2\",30.75],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]",
+        "compoundwkt": "COMPD_CS[\"NAD83(HARN) / Florida North (ftUS) + unknown\",PROJCS[\"NAD83(HARN) / Florida North (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101004,AUTHORITY[\"EPSG\",\"7019\"]]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",29],PARAMETER[\"central_meridian\",-84.5],PARAMETER[\"standard_parallel_1\",29.5833333333333],PARAMETER[\"standard_parallel_2\",30.75],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]],VERT_CS[\"NAVD88 height (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005,AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Up\",UP],AUTHORITY[\"EPSG\",\"6360\"]]]"
+      }
+    }
+  },
+  {
+    "source": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/legacy/ID_SALMONFALLS_2002/LAZ/USGS_LPC_ID_SALMONFALLS_2002_000001.laz",
+    "expected": {
+      "needs_evidence": true
+    },
+    "summary": {
+      "num_points": 21916979,
+      "bounds": {
+        "maxx": 674379.2,
+        "maxy": 4721157.93,
+        "maxz": 1168.05,
+        "minx": 671643.33,
+        "miny": 4716454.97,
+        "minz": 927.96
+      },
+      "metadata": {
+        "srs": {}
+      },
+      "srs": {}
+    }
+  },
+  {
+    "source": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/KS_3CountyDualSensor_D25/KS_3CountyDualSensor_1_D25/LAZ/USGS_LPC_KS_3CountyDualSensor_D25_15S_TC_8290.laz",
+    "expected": {
+      "horizontal": 6344,
+      "height": "EPSG:5703",
+      "unit": "meters"
+    },
+    "summary": {
+      "num_points": 10166432,
+      "bounds": {
+        "maxx": 283000,
+        "maxy": 4291000,
+        "maxz": 2240.36,
+        "minx": 282518.99,
+        "miny": 4290656.5,
+        "minz": 271.99
+      },
+      "metadata": {
+        "srs": {
+          "wkt": "PROJCS[\"NAD83(2011) / UTM zone 15N\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"Degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9102\"]]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],PARAMETER[\"central_meridian\",-93],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"latitude_of_origin\",0],UNIT[\"Meter\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"6344\"]]",
+          "compoundwkt": "COMPD_CS[\"NAD83(2011) / UTM zone 15N + NAVD88 height - US Geoid Model of 2018\",PROJCS[\"NAD83(2011) / UTM zone 15N\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83 (National Spatial Reference System 2011)\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"Degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9102\"]],AXIS[\"Geodetic longitude\",EAST],AXIS[\"Geodetic latitude\",NORTH],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],PARAMETER[\"central_meridian\",-93],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"latitude_of_origin\",0],UNIT[\"Meter\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"6344\"]],VERT_CS[\"NAVD88 height - US Geoid Model of 2018\",VERT_DATUM[\"North American Vertical Datum 1988\",AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"Meter\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Gravity-related height\",UP],AUTHORITY[\"EPSG\",\"5703\"]]]"
+        }
+      },
+      "srs": {
+        "wkt": "PROJCS[\"NAD83(2011) / UTM zone 15N\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"Degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9102\"]]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],PARAMETER[\"central_meridian\",-93],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"latitude_of_origin\",0],UNIT[\"Meter\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"6344\"]]",
+        "compoundwkt": "COMPD_CS[\"NAD83(2011) / UTM zone 15N + NAVD88 height - US Geoid Model of 2018\",PROJCS[\"NAD83(2011) / UTM zone 15N\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83 (National Spatial Reference System 2011)\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],TOWGS84[0,0,0,0,0,0,0],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"Degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9102\"]],AXIS[\"Geodetic longitude\",EAST],AXIS[\"Geodetic latitude\",NORTH],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"false_easting\",500000],PARAMETER[\"false_northing\",0],PARAMETER[\"central_meridian\",-93],PARAMETER[\"scale_factor\",0.9996],PARAMETER[\"latitude_of_origin\",0],UNIT[\"Meter\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"6344\"]],VERT_CS[\"NAVD88 height - US Geoid Model of 2018\",VERT_DATUM[\"North American Vertical Datum 1988\",AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"Meter\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Gravity-related height\",UP],AUTHORITY[\"EPSG\",\"5703\"]]]"
+      }
+    }
+  },
+  {
+    "source": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/OR_NorthEastGaps_D24/OR_NorthEastGaps_4_D24/LAZ/USGS_LPC_OR_NorthEastGaps_D24_s14250w14370.laz",
+    "expected": {
+      "horizontal": 6557,
+      "height": "EPSG:5703",
+      "unit": "feet"
+    },
+    "summary": {
+      "num_points": 43023,
+      "bounds": {
+        "maxx": 1428000,
+        "maxy": 1439999.99,
+        "maxz": 686.91,
+        "minx": 1427842.68,
+        "miny": 1439406.55,
+        "minz": 637.31
+      },
+      "metadata": {
+        "srs": {
+          "wkt": "PROJCS[\"NAD83(2011) / Oregon GIC Lambert (ft)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",43],PARAMETER[\"standard_parallel_2\",45.5],PARAMETER[\"latitude_of_origin\",41.75],PARAMETER[\"central_meridian\",-120.5],PARAMETER[\"false_easting\",1312335.958],PARAMETER[\"false_northing\",0],UNIT[\"foot\",0.3048,AUTHORITY[\"EPSG\",\"9002\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6557\"]]",
+          "compoundwkt": "COMPD_CS[\"NAD83(2011) / Oregon GIC Lambert (ft) + NAVD88 height (ft) - Geoid18 (ft)\",PROJCS[\"NAD83(2011) / Oregon GIC Lambert (ft)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83 (National Spatial Reference System 2011)\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",43],PARAMETER[\"standard_parallel_2\",45.5],PARAMETER[\"latitude_of_origin\",41.75],PARAMETER[\"central_meridian\",-120.5],PARAMETER[\"false_easting\",1312335.958],PARAMETER[\"false_northing\",0],UNIT[\"foot\",0.3048,AUTHORITY[\"EPSG\",\"9002\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6557\"]],VERT_CS[\"NAVD88 height (ft) - Geoid18 (ft)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005,AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"foot\",0.3048,AUTHORITY[\"EPSG\",\"9002\"]],AXIS[\"Up\",UP],AUTHORITY[\"EPSG\",\"8228\"]]]"
+        }
+      },
+      "srs": {
+        "wkt": "PROJCS[\"NAD83(2011) / Oregon GIC Lambert (ft)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",43],PARAMETER[\"standard_parallel_2\",45.5],PARAMETER[\"latitude_of_origin\",41.75],PARAMETER[\"central_meridian\",-120.5],PARAMETER[\"false_easting\",1312335.958],PARAMETER[\"false_northing\",0],UNIT[\"foot\",0.3048,AUTHORITY[\"EPSG\",\"9002\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6557\"]]",
+        "compoundwkt": "COMPD_CS[\"NAD83(2011) / Oregon GIC Lambert (ft) + NAVD88 height (ft) - Geoid18 (ft)\",PROJCS[\"NAD83(2011) / Oregon GIC Lambert (ft)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83 (National Spatial Reference System 2011)\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",43],PARAMETER[\"standard_parallel_2\",45.5],PARAMETER[\"latitude_of_origin\",41.75],PARAMETER[\"central_meridian\",-120.5],PARAMETER[\"false_easting\",1312335.958],PARAMETER[\"false_northing\",0],UNIT[\"foot\",0.3048,AUTHORITY[\"EPSG\",\"9002\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6557\"]],VERT_CS[\"NAVD88 height (ft) - Geoid18 (ft)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005,AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"foot\",0.3048,AUTHORITY[\"EPSG\",\"9002\"]],AXIS[\"Up\",UP],AUTHORITY[\"EPSG\",\"8228\"]]]"
+      }
+    }
+  },
+  {
+    "source": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/TN_DavidsonCounty_D22/TN_DavidsonCo_1_2022/LAZ/USGS_LPC_TN_DavidsonCounty_D22_001130.laz",
+    "expected": {
+      "horizontal": 6576,
+      "height": "EPSG:5703",
+      "unit": "us-survey-feet"
+    },
+    "summary": {
+      "num_points": 2238116,
+      "bounds": {
+        "maxx": 1701504.99,
+        "maxy": 750411.01,
+        "maxz": 927.23,
+        "minx": 1700079.07,
+        "miny": 749380,
+        "minz": 504.29
+      },
+      "metadata": {
+        "srs": {
+          "wkt": "PROJCS[\"NAD83(2011) / Tennessee (ftUS)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",36.4166666666667],PARAMETER[\"standard_parallel_2\",35.25],PARAMETER[\"latitude_of_origin\",34.3333333333333],PARAMETER[\"central_meridian\",-86],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6576\"]]",
+          "compoundwkt": "COMPD_CS[\"NAD83(2011) / Tennessee (ftUS) + NAVD88 height - Geoid18 (ftUS)\",PROJCS[\"NAD83(2011) / Tennessee (ftUS)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",36.41666666666666],PARAMETER[\"standard_parallel_2\",35.25],PARAMETER[\"latitude_of_origin\",34.33333333333334],PARAMETER[\"central_meridian\",-86],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.3048006096012192,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6576\"]],VERT_CS[\"NAVD88 height - Geoid18 (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005,AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"US survey foot\",0.3048006096012192,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Gravity-related height\",UP],AUTHORITY[\"EPSG\",\"6360\"]]]"
+        }
+      },
+      "srs": {
+        "wkt": "PROJCS[\"NAD83(2011) / Tennessee (ftUS)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",36.4166666666667],PARAMETER[\"standard_parallel_2\",35.25],PARAMETER[\"latitude_of_origin\",34.3333333333333],PARAMETER[\"central_meridian\",-86],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6576\"]]",
+        "compoundwkt": "COMPD_CS[\"NAD83(2011) / Tennessee (ftUS) + NAVD88 height - Geoid18 (ftUS)\",PROJCS[\"NAD83(2011) / Tennessee (ftUS)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"standard_parallel_1\",36.41666666666666],PARAMETER[\"standard_parallel_2\",35.25],PARAMETER[\"latitude_of_origin\",34.33333333333334],PARAMETER[\"central_meridian\",-86],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.3048006096012192,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"X\",EAST],AXIS[\"Y\",NORTH],AUTHORITY[\"EPSG\",\"6576\"]],VERT_CS[\"NAVD88 height - Geoid18 (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005,AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"US survey foot\",0.3048006096012192,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Gravity-related height\",UP],AUTHORITY[\"EPSG\",\"6360\"]]]"
+      }
+    }
+  },
+  {
+    "source": "https://rockyweb.usgs.gov/vdelivery/Datasets/Staged/Elevation/LPC/Projects/legacy/WA_PSLC_2000/LAZ/USGS_LPC_WA_PSLC_2000_000001.laz",
+    "expected": {
+      "needs_evidence": true
+    },
+    "summary": {
+      "num_points": 25780776,
+      "bounds": {
+        "maxx": 1276994.74,
+        "maxy": 299994.75,
+        "maxz": 925.82,
+        "minx": 1261185.3,
+        "miny": 277074.34,
+        "minz": -200
+      },
+      "metadata": {
+        "srs": {}
+      },
+      "srs": {}
+    }
+  },
+  {
+    "synthetic": "synthetic-harn.laz",
+    "expected": {
+      "horizontal": 2919,
+      "height": "EPSG:5703",
+      "unit": "us-survey-feet"
+    },
+    "summary": {
+      "num_points": 50000,
+      "bounds": {
+        "minx": 2128000,
+        "miny": 13693000,
+        "maxx": 2128500,
+        "maxy": 13693500,
+        "minz": 100,
+        "maxz": 200
+      },
+      "metadata": {
+        "srs": {
+          "wkt": "PROJCS[\"NAD83(HARN) / Texas South Central (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",27.8333333333333],PARAMETER[\"central_meridian\",-99],PARAMETER[\"standard_parallel_1\",30.2833333333333],PARAMETER[\"standard_parallel_2\",28.3833333333333],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",13123333.333],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]",
+          "compoundwkt": "COMPD_CS[\"NAD83(HARN) / Texas South Central (ftUS) + NAVD88 height (ftUS)\",PROJCS[\"NAD83(HARN) / Texas South Central (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",27.8333333333333],PARAMETER[\"central_meridian\",-99],PARAMETER[\"standard_parallel_1\",30.2833333333333],PARAMETER[\"standard_parallel_2\",28.3833333333333],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",13123333.333],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]],VERT_CS[\"NAVD88 height (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Gravity-related height\",UP],AUTHORITY[\"EPSG\",\"6360\"]]]"
+        }
+      },
+      "srs": {
+        "wkt": "PROJCS[\"NAD83(HARN) / Texas South Central (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",27.8333333333333],PARAMETER[\"central_meridian\",-99],PARAMETER[\"standard_parallel_1\",30.2833333333333],PARAMETER[\"standard_parallel_2\",28.3833333333333],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",13123333.333],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]]",
+        "compoundwkt": "COMPD_CS[\"NAD83(HARN) / Texas South Central (ftUS) + NAVD88 height (ftUS)\",PROJCS[\"NAD83(HARN) / Texas South Central (ftUS)\",GEOGCS[\"datum: D_North_American_1983_HARN\",DATUM[\"unnamed\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",27.8333333333333],PARAMETER[\"central_meridian\",-99],PARAMETER[\"standard_parallel_1\",30.2833333333333],PARAMETER[\"standard_parallel_2\",28.3833333333333],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",13123333.333],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH]],VERT_CS[\"NAVD88 height (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Gravity-related height\",UP],AUTHORITY[\"EPSG\",\"6360\"]]]"
+      }
+    }
+  },
+  {
+    "synthetic": "synthetic-nested.laz",
+    "expected": {
+      "horizontal": 6576,
+      "height": "EPSG:5703",
+      "unit": "us-survey-feet"
+    },
+    "summary": {
+      "num_points": 50000,
+      "bounds": {
+        "minx": 1732000,
+        "miny": 644000,
+        "maxx": 1732500,
+        "maxy": 644500,
+        "minz": 100,
+        "maxz": 200
+      },
+      "metadata": {
+        "srs": {
+          "wkt": "PROJCS[\"NAD83(2011) / Tennessee (ftUS)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101]],PRIMEM[\"Greenwich\",0],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",34.3333333333333],PARAMETER[\"central_meridian\",-86],PARAMETER[\"standard_parallel_1\",36.4166666666667],PARAMETER[\"standard_parallel_2\",35.25],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"6576\"]]",
+          "compoundwkt": "COMPD_CS[\"NAD83(2011) / Tennessee (ftUS) + NAVD88 height (ftUS)\",PROJCS[\"NAD83(2011) / Tennessee (ftUS)\",GEOGCS[\"NAD83(2011)\",DATUM[\"NAD83_National_Spatial_Reference_System_2011\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"1116\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"6318\"]],PROJECTION[\"Lambert_Conformal_Conic_2SP\"],PARAMETER[\"latitude_of_origin\",34.3333333333333],PARAMETER[\"central_meridian\",-86],PARAMETER[\"standard_parallel_1\",36.4166666666667],PARAMETER[\"standard_parallel_2\",35.25],PARAMETER[\"false_easting\",1968500],PARAMETER[\"false_northing\",0],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"6576\"]],VERT_CS[\"NAVD88 height (ftUS)\",VERT_DATUM[\"North American Vertical Datum 1988\",2005,AUTHORITY[\"EPSG\",\"5103\"]],UNIT[\"US survey foot\",0.304800609601219,AUTHORITY[\"EPSG\",\"9003\"]],AXIS[\"Gravity-related height\",UP],AUTHORITY[\"EPSG\",\"6360\"]]]"
+        }
+      }
+    }
+  }
+]

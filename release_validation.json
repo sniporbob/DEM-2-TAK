@@ -1,74 +1,74 @@
 {
-  "release": "1.5.0",
-  "checks": {
-    "genuine_v144_pending_resume": {
-      "passed": true,
-      "saved_checkpoint_before_resume": 2,
-      "saved_zoom17_and_title_inherited": true,
-      "all_native_pngs_equal_v144": true,
-      "terrain_tiles": 55
-    },
-    "legacy_database_incremental_update": {
-      "passed": true,
-      "all_native_pngs_equal_fresh_ordered_build": true,
-      "sqlite_integrity_check": "ok"
-    },
-    "first_run_public_defaults": {
-      "passed": true,
-      "grid_binaries_bundled": false,
-      "automatic_grid_download_and_restart": true,
-      "default_NAVD88_metres_z8_to16": true,
-      "default_output_stem_label": true,
-      "default_workers_up_to_four": true,
-      "downloaded_grids": [
-        "us_noaa_g1999u07.tif",
-        "us_noaa_nadcon5_nad83_1986_nad83_harn_conus.tif"
-      ]
-    },
-    "native_database_integrity": {
-      "passed": true,
-      "tiles": 8
-    },
-    "unchanged_numerical_core_function_asts": {
-      "passed": true,
-      "baseline": "1.4.4"
-    },
-    "public_cli_help_and_version": {
-      "passed": true
-    },
-    "all_public_converter_flags_have_readme_examples": {
-      "passed": true
-    },
-    "local_markdown_links": {
-      "passed": true
-    },
-    "gitignore_data_and_credentials_examples": {
-      "passed": true
-    },
-    "workflow_yaml_structure": {
-      "passed": true
-    },
-    "low_level_pack_and_inspect_cli": {
-      "passed": true
-    },
-    "optional_powershell_downloader_logic_unchanged": {
-      "passed": true
-    }
-  },
-  "tested_on_user_phone": false,
-  "hosted_github_actions_run": false,
-  "test_runtime": {
+  "release": "1.7.0-rc3",
+  "baseline": "1.7.0-rc2",
+  "environment": {
+    "platform": "Linux",
     "python": "3.13.5",
-    "gdal": "3100300",
+    "sqlite": "3.46.1",
+    "gdal": "3.10.3",
     "numpy": "2.2.4",
     "pyproj": "3.7.1",
-    "proj": "9.5.1"
+    "proj": "9.6.0",
+    "pdal": "2.10.2",
+    "laspy": "2.7.0"
   },
-  "automated_tests": {
-    "passed": 95,
-    "seconds": 56.087,
-    "skipped": 0,
-    "all_required_test_grids_available": true
+  "checks": {
+    "automated_tests": {
+      "command": "python3 -m unittest discover -s tests -v",
+      "tests": 185
+    },
+    "alpha6_cache": {
+      "source": "Oregon USGS LAZ and TIFF, replayed locally",
+      "new_build_tile_requests": 0,
+      "resumed_build_tile_requests": 0,
+      "original_hashes_and_mtimes_unchanged": true
+    },
+    "usgs_opr": {
+      "full_source_crops": 9,
+      "candidate_counts_match_plan": true,
+      "terrain_tiles_match_alpha10": true,
+      "mixed_resolution_mosaic_sources": 9,
+      "mixed_mosaic_terrain_tiles": 12,
+      "sample_wgs84_hae_meters": {
+        "east_tennessee": 1417.6242,
+        "jackson_county_michigan": 267.2,
+        "puerto_rico": -39.71499,
+        "northern_mariana_islands": 122.09597
+      }
+    },
+    "lidar_metadata": {
+      "real_headers": 6,
+      "synthetic_headers": 2,
+      "resolved": 6,
+      "rejected_in_plan_and_build": [
+        "ID_SALMONFALLS_2002",
+        "WA_PSLC_2000"
+      ],
+      "rejected_without_output": true
+    },
+    "real_opr_incremental_update": {
+      "previous_tile_payloads_preserved": 12,
+      "finished_tiles": 62,
+      "matches_fresh_build": true
+    },
+    "dual_export": {
+      "single_selection_and_mesh_pass": true,
+      "checked_marker_center_tolerance_per_axis_m": 0.0001,
+      "simulated_writer_failures": [
+        "obj_size_limit",
+        "3tz_index"
+      ],
+      "existing_rc2_single_format_jobs": [
+        "3tz",
+        "obj"
+      ],
+      "synthetic_legacy_markers": 4600,
+      "unchanged_sqlite_and_original_companion": true
+    }
   },
-  "ubuntu_2204_2404_fresh_apt_setup_executed_here": false
+  "limits": [
+    "This sample exercises metadata and conversion cases. It does not estimate survey accuracy or nationwide compatibility.",
+    "Output checked on Linux. Device import of this candidate was not tested."
+  ],
+  "historical_validation": "docs/validation_v1.5.0.json"
 }

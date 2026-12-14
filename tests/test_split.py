@@ -10,6 +10,7 @@ import shutil
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 import numpy as np
@@ -183,7 +184,7 @@ class SplitTest(unittest.TestCase):
             )
         sources.append(batch.inspect_source(ground))
         args = batch.parse_args(
-            [str(ground), str(self.db), "--vertical-crs", "HAE", "--workers", "1",
+            [str(ground), str(self.db), "--vertical-crs", "HAE", "--height-units", "meters", "--workers", "1",
              "--grids-dir", str(self.root / "grids")]
         )
         batch.resolve_settings(args)
@@ -230,9 +231,164 @@ class SplitTest(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             return batch.run(
                 batch.parse_args(
-                    [str(self.src), str(self.db), "--vertical-crs", "HAE", "--workers", "1", *opts]
+                    [str(self.src), str(self.db), "--vertical-crs", "HAE", "--height-units", "meters", "--workers", "1", *opts]
                 )
             )
+
+    @unittest.skipUnless(SCI, "SciPy required")
+    def test_both_stream_batches_across_index_boundary(self):
+        n = mesh.LIMIT + 1
+        rows = np.zeros(n, dtype=canopy.RECORD)
+        rows["cls"] = 5
+        rows["llh"] = [-83.92, 35.96, 100.]
+        rows["llh"][-1, 2] = 120.
+        config = dict(bbox=(-84, 35, -83, 36), height_units="meters",
+                      split=dict(radius=.54, max_height=None))
+        proc = canopy.Processor(config, None, None, None)
+        pending = {"3tz": self.arc, "obj": canopy.companion(self.db, "obj")}
+        with patch.object(canopy, "neighbors", return_value=(rows, n)), \
+                patch.object(mesh, "geometry", wraps=mesh.geometry) as geometry:
+            count, _, _, batches = proc.build_block(self.root, (0, 0), False, "both")
+            self.assertEqual(geometry.call_count, 2)
+        self.assertEqual(count, n)
+        self.assertEqual(len(batches), 2)
+
+        def stream():
+            yield count, batches
+            # Each writer must have consumed the first block before the next is requested.
+            self.assertTrue(all(p.exists() for p in pending.values()))
+            yield 1, batches[-1:]
+
+        self.assertEqual(canopy.write_companions(self.root, pending, stream(), config, 0), (n + 1, {}))
+        self.assertEqual(len(inspect(self.arc)), n + 1)
+        with zipfile.ZipFile(pending["obj"]) as archive:
+            self.assertEqual(json.loads(archive.read("canopy.json"))["markers"], n + 1)
+            self.assertEqual(json.loads(archive.comment)["location"]["altitude"], 100.)
+            faces = archive.read("canopy.obj").splitlines()[-4:]
+            indices = {int(token.split(b"/")[0]) for line in faces for token in line.split()[1:]}
+            self.assertEqual(indices, set(range(4 * n + 1, 4 * n + 5)))
+
+    @unittest.skipUnless(SPLIT, "Split dependencies required")
+    def test_both_one_selection_and_geometry_pass_matches_individual_exports(self):
+        self.cloud()
+        opts = ("--cloud", "split", "--canopy-format", "both", "--max-zoom", "16")
+        obj = canopy.companion(self.db, "obj")
+        with patch.object(canopy, "partition", wraps=canopy.partition) as read, \
+                patch.object(canopy, "select", wraps=canopy.select) as select, \
+                patch.object(mesh, "geometry", wraps=mesh.geometry) as geometry:
+            self.assertEqual(self.run_job(*opts)["markers"], 3)
+            self.assertEqual((read.call_count, select.call_count, geometry.call_count), (1, 1, 1))
+        db_bytes = self.db.read_bytes()
+        original = self.arc.read_bytes()
+        centers = inspect(self.arc)
+        with zipfile.ZipFile(obj) as archive:
+            self.assertIsNone(archive.testzip())
+            contents = {name: archive.read(name) for name in archive.namelist()}
+            frame = np.reshape(json.loads(archive.comment)["localFrame"]["matrix"], (4, 4))
+            vertices = np.array([line.split()[1:] for line in contents["canopy.obj"].splitlines()
+                                 if line.startswith(b"v ")], dtype=float)
+            world = vertices.reshape(-1, 4, 3).mean(axis=1) @ frame[:3, :3].T + frame[:3, 3]
+            np.testing.assert_allclose(world, centers, rtol=0, atol=.0001)
+
+        with patch.object(batch, "canopy_processors", side_effect=AssertionError("repeated work")):
+            self.assertEqual(self.run_job("--resume")["markers"], 3)
+        self.arc.unlink()
+        with patch.object(canopy_obj, "ObjWriter", side_effect=AssertionError("already done")):
+            self.assertEqual(self.run_job("--resume")["markers"], 3)
+        self.assertEqual(self.arc.read_bytes(), original)
+        obj.unlink()
+        with patch.object(mesh, "encode_model", side_effect=AssertionError("already done")):
+            self.assertEqual(self.run_job("--resume")["markers"], 3)
+        with zipfile.ZipFile(obj) as archive:
+            self.assertEqual(contents, {name: archive.read(name) for name in archive.namelist()})
+        self.assertEqual(self.db.read_bytes(), db_bytes)
+
+    @unittest.skipUnless(SPLIT, "Split dependencies required")
+    def test_both_paused_plan_collisions_and_shared_limit(self):
+        self.cloud()
+        opts = ("--cloud", "split", "--canopy-format", "both", "--max-zoom", "16")
+        obj = canopy.companion(self.db, "obj")
+        for dest in (obj, self.arc):
+            dest.write_bytes(b"unrelated")
+            for extra in [(), ("--plan",)]:
+                with self.assertRaisesRegex(ValueError, "Companion already exists"):
+                    self.run_job(*opts, *extra)
+            self.assertFalse(self.db.exists())
+            self.assertEqual(dest.read_bytes(), b"unrelated")
+            dest.unlink()
+        self.assertEqual(self.run_job(*opts, "--plan")["state"], "plan")
+        self.assertFalse(any(p.exists() for p in (self.arc, self.db, obj)))
+        self.assertEqual(self.run_job(*opts, "--stop-after", "1")["state"], "paused")
+        obj.write_bytes(b"unrelated")
+        for extra in [(), ("--plan",)]:
+            with self.assertRaisesRegex(ValueError, "incomplete canopy output"):
+                self.run_job("--resume", *extra)
+        obj.unlink()
+        with self.assertRaisesRegex(ValueError, "canopy-limit"):
+            self.run_job("--resume", "--canopy-limit", "2")
+        self.assertFalse(obj.exists() or self.arc.exists())
+        before = self.db.read_bytes()
+        result = self.run_job("--resume", "--workers", "2", "--canopy-limit", "3")
+        self.assertEqual(result["markers"], 3)
+        self.assertTrue(obj.exists() and self.arc.exists())
+        self.assertEqual(before, self.db.read_bytes())
+
+    @unittest.skipUnless(SPLIT, "Split dependencies required")
+    def test_both_obj_size_failure_keeps_3tz_and_retries_only_obj(self):
+        self.cloud()
+        obj = canopy.companion(self.db, "obj")
+        # Shrink only the OBJ byte budget. Force multiple batches to exercise continuing 3TZ.
+        with patch.object(canopy_obj, "zipfile", wraps=zipfile) as objzip, patch.object(mesh, "LIMIT", 1):
+            objzip.ZIP_DEFLATED = zipfile.ZIP_DEFLATED
+            objzip.ZIP64_LIMIT = 128
+            with self.assertRaisesRegex(ValueError, "standard ZIP size limit"):
+                self.run_job("--cloud", "split", "--canopy-format", "both", "--max-zoom", "16")
+        self.assertEqual(len(inspect(self.arc)), 3)
+        self.assertFalse(obj.exists())
+        before = self.arc.read_bytes(), self.db.read_bytes()
+        with patch.object(mesh, "TileWriter", side_effect=AssertionError("already done")):
+            self.assertEqual(self.run_job("--resume", "--plan")["state"], "plan")
+            self.assertFalse(obj.exists())
+            self.assertEqual(self.run_job("--resume")["markers"], 3)
+        self.assertEqual(before, (self.arc.read_bytes(), self.db.read_bytes()))
+        with zipfile.ZipFile(obj) as archive:
+            self.assertEqual(json.loads(archive.read("canopy.json"))["markers"], 3)
+
+    @unittest.skipUnless(SPLIT, "Split dependencies required")
+    def test_both_3tz_finalization_failure_keeps_obj(self):
+        self.cloud()
+        obj = canopy.companion(self.db, "obj")
+        with patch.object(mesh.TileWriter, "finish", side_effect=OSError("simulated index failure")):
+            with self.assertRaisesRegex(ValueError, "index failure"):
+                self.run_job("--cloud", "split", "--canopy-format", "both", "--max-zoom", "16")
+        self.assertFalse(self.arc.exists())
+        before = obj.read_bytes()
+        self.assertEqual(self.run_job("--resume")["markers"], 3)
+        self.assertEqual(obj.read_bytes(), before)
+        self.assertEqual(len(inspect(self.arc)), 3)
+
+    @unittest.skipUnless(SPLIT, "Split dependencies required")
+    def test_both_empty_creates_only_terrain(self):
+        self.cloud(labels=False)
+        result = self.run_job("--cloud", "split", "--canopy-format", "both",
+                              "--vegetation", "classified", "--max-zoom", "16")
+        self.assertEqual(result["markers"], 0)
+        self.assertTrue(self.db.exists())
+        self.assertFalse(self.arc.exists() or canopy.companion(self.db, "obj").exists())
+
+    @unittest.skipUnless(SPLIT, "Split dependencies required")
+    def test_existing_single_format_job_can_add_both_without_changing_signature(self):
+        self.cloud()
+        self.run_job("--cloud", "split", "--max-zoom", "16")
+        original = self.db.read_bytes(), self.arc.read_bytes()
+        obj = canopy.companion(self.db, "obj")
+        self.assertFalse(obj.exists())
+        with patch.object(mesh, "TileWriter", side_effect=AssertionError("3TZ already exists")):
+            self.assertEqual(self.run_job("--resume", "--canopy-format", "both")["markers"], 3)
+        self.assertEqual(original, (self.db.read_bytes(), self.arc.read_bytes()))
+        with zipfile.ZipFile(self.arc) as tiles, zipfile.ZipFile(obj) as model:
+            self.assertEqual(json.loads(tiles.read("tileset.json"))["extras"],
+                             json.loads(model.read("canopy.json")))
 
     @unittest.skipUnless(SPLIT, "Optional split dependencies and PDAL required")
     def test_split_plan_resume_retry_and_protection(self):

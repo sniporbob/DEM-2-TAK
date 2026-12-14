@@ -25,12 +25,14 @@ import numpy as np
 from osgeo import gdal
 from pyproj import CRS
 
-from terrain_core import HEIGHT_SCALES
+from input_diagnostics import ActionRequired, InputProblems
+import source_catalog as catalog
+import usgs_metadata as usgs
+from source_reference import CLOUD_HEIGHT_SCALE, CLOUD_VERTICAL, IDENTITY, crs_wkt, richest_crs
 
 CLOUD = {".las", ".laz"}
 RASTER = {".tif", ".tiff"}
-IDENTITY = "DEM2TAK_CLOUD"
-MAX_CELLS = 64_000_000
+SOURCE_ERRORS = (ValueError, RuntimeError, OSError, KeyError, OverflowError)
 
 
 def key(value):
@@ -84,7 +86,9 @@ def signature(path, suffix):
         magic = stream.read(4)
     allowed = (b"LASF",) if suffix in CLOUD else (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+")
     if magic not in allowed:
-        raise ValueError(f"Invalid file signature (possibly an HTML error page): {path}")
+        raise ActionRequired("The downloaded file could not be recognized as an elevation tile.",
+                             "Check that the original list uses direct TIFF, LAS or LAZ URLs. "
+                             "Retry with a fresh --cache-dir or download the tile separately and use the local file.")
 
 
 def transfer(url, path, stop, on_start=None):
@@ -239,12 +243,16 @@ def download(item, stop, schedule):
                         path.with_suffix(".etag").unlink(missing_ok=True)
                 failures += 1
                 if failures == 4:
-                    raise RuntimeError(f"{path.name}: {error}") from error
+                    action = ("Export a fresh download list from the USGS survey." if isinstance(error, HTTPError)
+                              and error.code in (401, 403, 404, 410)
+                              else "Check the connection and retry the same command to reuse any partial download.")
+                    raise RuntimeError(f"The tile download failed. {action} You can also download the tile "
+                                       f"separately and use the local file.\nDetails: {error}") from error
                 print(f"Retry queued for {path.name}: {error}", flush=True)
                 stop.wait(2**(failures-1))
 
 
-def parallel(label, items, workers, task):
+def parallel(label, items, workers, task, on_error=None):
     print(f"{label}: {len(items):,} files, up to {workers} workers (including cache hits)", flush=True)
     stop = threading.Event()
     results = [None]*len(items)
@@ -254,8 +262,16 @@ def parallel(label, items, workers, task):
             for i, item in enumerate(items):
                 futures[pool.submit(task, item, stop)] = i
             for count, future in enumerate(as_completed(futures), 1):
-                result = results[futures[future]] = future.result()
-                print(f"{label} {count:,}/{len(items):,}: {result.name}", flush=True)
+                index = futures[future]
+                try:
+                    result = future.result()
+                except SOURCE_ERRORS as error:
+                    if on_error is None:
+                        raise
+                    on_error(items[index], error)
+                else:
+                    results[index] = result
+                    print(f"{label} {count:,}/{len(items):,}: {result.name}", flush=True)
         except BaseException:
             stop.set()
             for future in futures:
@@ -278,69 +294,62 @@ def pdal(exe, *args, pipeline=None):
     job = subprocess.run([exe, *args], input=json.dumps(pipeline) if pipeline else None,
                          text=True, capture_output=True)
     if job.returncode:
-        raise RuntimeError(f"PDAL exited {job.returncode}: {job.stderr.strip()}")
+        error = job.stderr.strip()
+        if "laz chunk table" in error.lower():
+            raise RuntimeError("The LAZ file may be incomplete or damaged. Finish the download or replace "
+                               "the tile using the original USGS list and a fresh --cache-dir. " + error)
+        raise RuntimeError(f"PDAL exited {job.returncode}: {error}")
     if job.stderr.strip():
         print(job.stderr.strip(), flush=True)
     return job.stdout
 
 
-def crs_wkt(info):
-    srs = info.get("srs") or {}
-    return srs.get("compoundwkt") or srs.get("wkt")
-
-
 def cloud_summary(path, executable):
     summary = json.loads(pdal(executable, "info", "--summary", str(path)))["summary"]
-    if not crs_wkt(summary):
-        # PDAL can expose the spatial reference only in the LAS reader metadata.
-        metadata = summary.get("metadata") or {}
-        if not crs_wkt(metadata):
-            metadata = json.loads(pdal(executable, "info", "--metadata", str(path))).get("metadata") or {}
-        summary["srs"] = metadata.get("srs")
+    nested = summary.get("metadata")
+    wkt = richest_crs(summary, nested)
+    if not wkt or len(CRS(wkt).axis_info) == 2:
+        # A valid 2D summary can conceal a compound LAS reader reference.
+        reader = json.loads(pdal(executable, "info", "--metadata", str(path))).get("metadata")
+        wkt = richest_crs(summary, nested, reader)
+    summary["srs"] = {"compoundwkt": wkt}
     return summary
 
 
 def grid_spec(summary, args):
-    wkt = crs_wkt(summary)
-    if not wkt:
-        raise ValueError("Missing CRS; assign the correct projected CRS to the cloud first")
-    crs = CRS(wkt)
-    xy = crs.to_2d()
-    if not xy.is_projected or len(xy.axis_info) != 2:
-        raise ValueError("Cloud must use projected horizontal coordinates")
-    unit, other = (axis.unit_conversion_factor for axis in xy.axis_info)
-    if not unit or not math.isfinite(unit) or unit <= 0 or unit != other:
-        raise ValueError("Unsupported horizontal units")
-    factor = 1.
-    if len(crs.axis_info) > 2:
-        z = crs.axis_info[2]
-        if z.direction != "up" or not any(math.isclose(z.unit_conversion_factor, v, rel_tol=1e-9)
-                                          for v in HEIGHT_SCALES.values()):
-            raise ValueError("Unsupported vertical axis or units")
-        vert = next((c for c in crs.sub_crs_list if c.is_vertical), None)
-        if vert is not None:
-            if args.vertical_crs == "HAE" or vert.datum != CRS(args.vertical_crs).datum:
-                raise ValueError(f"Cloud vertical datum {vert.name} disagrees with --vertical-crs {args.vertical_crs}")
-        elif args.vertical_crs != "HAE":
-            raise ValueError("Cloud declares 3D ellipsoidal heights; check --vertical-crs HAE")
-        factor = z.unit_conversion_factor / HEIGHT_SCALES[args.height_units]
-        print(f"Tagged Z: {z.unit_name} -> {args.height_units}; datum {args.vertical_crs}", flush=True)
+    """Header-only adapter for callers supplying a PDAL summary."""
+    source = catalog.identify_cloud(catalog.Origin(Path("cloud")), summary, args)
+    catalog.validate_grid(source)
+    meta = source.metadata
+    return meta.z_multiplier(args), meta.elevation.vertical, meta.grid.options(source.crs)
+
+
+def read_cloud(origin, args, cache, version):
+    """Cache evidence, never a previous invocation's choice of fallback units."""
+    path = origin.path
+    stat = path.stat()
+    stamp = key(["header-v2", version, str(path), stat.st_size, stat.st_mtime_ns])
+    target = cache / "headers" / (stamp + ".json")
+    try:
+        summary = json.loads(target.read_text(encoding="utf-8"))
+        if not (isinstance(summary.get("srs"), dict) and crs_wkt(summary)
+                and isinstance(summary.get("num_points"), int)
+                and {"minx", "miny", "maxx", "maxy"}.issubset(summary["bounds"])):
+            raise ValueError("Incomplete cached header")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
     else:
-        if not math.isclose(unit, 1.) and not args.explicit_height_units:
-            raise ValueError("Non-meter XY and untagged Z. Verify and specify --height-units")
-        print(f"WARNING: No vertical CRS. Assuming {args.vertical_crs}, {args.height_units}.", flush=True)
-    cell = args.resolution/unit
-    b = summary["bounds"]
-    x, y = math.floor(b["minx"]/cell), math.floor(b["miny"]/cell)
-    w = math.floor(b["maxx"]/cell)-x+1
-    h = math.floor(b["maxy"]/cell)-y+1
-    if not summary.get("num_points") or min(w, h) <= 0 or w*h > MAX_CELLS:
-        raise ValueError(f"Empty or oversized grid ({w} x {h}); split the cloud or increase --resolution")
-    spacing = args.resolution * math.sqrt(w*h/summary["num_points"])
-    print(f"{xy.name}: {w} x {h}, {args.resolution:g} m cells. "
-          f"Approx. all-return spacing {spacing:.2f} m (ground may be sparser).", flush=True)
-    return factor, dict(origin_x=x*cell, origin_y=y*cell, width=w, height=h,
-                        resolution=cell, override_srs=xy.to_wkt())
+        return catalog.identify_cloud(origin, summary, args, stat)
+    raw = cloud_summary(path, args.pdal)
+    summary = dict(bounds=raw["bounds"], num_points=raw["num_points"], srs=raw.get("srs"))
+    source = catalog.identify_cloud(origin, summary, args, stat)
+    # Atomic publication also permits multiple readers of a shared cache.
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        part = Path(tmp) / target.name
+        part.write_text(json.dumps(summary), encoding="utf-8")
+        part.replace(target)
+    return source
 
 
 def lower_peaks(data, nodata, threshold):
@@ -432,13 +441,53 @@ def backfill_count(path, target, args, mode):
         save_count(target.parent, retained_count(report))
 
 
-def rasterize(path, cache, args, version, allow_empty=False):
+def file_sha256(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while data := stream.read(1024 * 1024):
+            digest.update(data)
+    return digest.hexdigest()
+
+
+def cached_manifest(path, fingerprint):
+    """Read the same split classifications that were published with the raster."""
+    data = (path.parent / "cloud.json").read_bytes()
+    checksum = fingerprint.get("cloud_manifest_sha256")
+    cache_key = fingerprint.get("raster_cache_key")
+    if cache_key and (not checksum or hashlib.sha256(data).hexdigest() != checksum):
+        raise ValueError("Cached split classifications differ from the raster. Use a fresh --cache-dir for a new build.")
+    info = json.loads(data)
+    if cache_key and info.get("raster_cache_key") != cache_key:
+        raise ValueError("Cached split classifications belong to a different raster.")
+    return info
+
+
+def no_raster_samples(mode):
+    if mode == "ground":
+        return ActionRequired("No valid ground samples. The selected lidar has no usable class 2 returns.",
+                              "Include an overlapping bare-earth DEM or select lidar with ground-classified returns.")
+    return ActionRequired(f"No valid {mode} samples. The filters kept no usable returns.",
+                          "Check that the tile is intact and covers the requested area, or use another survey.")
+
+
+def rasterize(source, cache, args, version, allow_empty=False):
+    path = source.path
     stat = path.stat()
+    if (stat.st_size, stat.st_mtime_ns) != (source.fingerprint["size"], source.fingerprint["mtime"]):
+        raise ValueError("Cloud changed after header inspection. Repeat the command.")
     mode = args.cloud or "surface"
     infer_roofs = mode == "split" and args.infer_roofs
     identity = key(["roofs", str(path)]) if mode == "split" else key(str(path))
     stamp = key([1, version, identity, stat.st_size, stat.st_mtime_ns, mode,
                  args.resolution, args.window_size, args.height_units, args.vertical_crs])
+    if args.auto_source_crs:
+        stamp = key([stamp, "per-source-reference-v1"])
+    if source.resolution:
+        stamp = key([stamp, source.resolution.numerical()])
+    elif getattr(args, "survey_version", None):
+        stamp = key([stamp, args.survey_version, source.fingerprint["crs_wkt"],
+                     source.fingerprint["reference"], source.fingerprint["evidence"],
+                     args.explicit_height_units, args.explicit_vertical_crs])
     if args.despike is not None:
         stamp = key([stamp, "diamond2-v1", args.despike])
     if infer_roofs:
@@ -448,16 +497,39 @@ def rasterize(path, cache, args, version, allow_empty=False):
         if target.is_file():
             count = cached_count(target)
             if count == 0 and mode != "split" and not allow_empty:
-                raise ValueError(f"No valid {mode} samples; check point classifications")
+                raise no_raster_samples(mode)
             if mode == "split":
-                info = json.loads((target.parent/"cloud.json").read_text())
+                if source.resolution:
+                    cached = gdal.Open(str(target), gdal.GA_ReadOnly)
+                    try:
+                        if cached.GetMetadataItem(catalog.RASTER_CACHE_KEY) != stamp:
+                            raise ValueError("Cached split raster has a different interpretation. Use a fresh --cache-dir.")
+                        info = cached_manifest(target, {
+                            "raster_cache_key": stamp,
+                            "cloud_manifest_sha256": cached.GetMetadataItem(catalog.CLOUD_MANIFEST_SHA256),
+                        })
+                    finally:
+                        cached = None
+                else:
+                    info = cached_manifest(target, {})
                 if count is None:
                     save_count(target.parent, info["density"])
             elif args.max_zoom is None and count is None:
                 backfill_count(path, target, args, mode)
             return target
-        summary = cloud_summary(path, args.pdal)
-        factor, grid = grid_spec(summary, args)
+        meta = source.metadata
+        if source.resolution:
+            meters_per_unit = source.resolution.elevation.meters_per_unit
+            factor, vertical, raster_scale = meters_per_unit, source.resolution.elevation.vertical, 1.
+        else:
+            factor, vertical, raster_scale = meta.z_multiplier(args), meta.elevation.vertical, meta.raster_scale(args)
+            meters_per_unit = factor * raster_scale
+        grid = meta.grid.options(source.crs)
+        metadata = f"{IDENTITY}={identity},DEM2TAK_MODE={mode}"
+        if args.auto_source_crs:
+            metadata += f",{CLOUD_VERTICAL}={vertical},{CLOUD_HEIGHT_SCALE}={raster_scale}"
+        if source.resolution:
+            metadata += f",{catalog.RASTER_CACHE_KEY}={stamp}"
         stages = retained_stages(path, mode)
         if factor != 1:
             stages.append({"type": "filters.assign", "value": f"Z = Z * {factor:.17g}"})
@@ -476,7 +548,7 @@ def rasterize(path, cache, args, version, allow_empty=False):
 
                 staged = Path(tmp) / "classified.las"
                 xy_scale = args.resolution / grid["resolution"]
-                roof_indices = classify_file(path, staged, xy_scale, factor * HEIGHT_SCALES[args.height_units])
+                roof_indices = classify_file(path, staged, xy_scale, meters_per_unit)
                 if len(roof_indices):
                     stages[0]["filename"] = str(staged)
                 print(f"{path.name}: inferred {len(roof_indices):,} roof returns.", flush=True)
@@ -484,7 +556,7 @@ def rasterize(path, cache, args, version, allow_empty=False):
                                output_type="idw" if mode == "ground" else "max",
                                window_size=args.window_size, data_type="float", nodata=-999999,
                                gdalopts="TILED=YES,COMPRESS=LZW,BIGTIFF=IF_SAFER",
-                               metadata=f"{IDENTITY}={identity},DEM2TAK_MODE={mode}"))
+                               metadata=metadata))
             report = Path(tmp)/"metadata.json"
             pdal(args.pdal, "pipeline", "--stream", "--stdin", "--metadata", str(report),
                  pipeline={"pipeline": stages})
@@ -499,7 +571,7 @@ def rasterize(path, cache, args, version, allow_empty=False):
             valid = sum(np.count_nonzero(mask.ReadAsArray(0, y, width, min(128, height-y)))
                         for y in range(0, height, 128))
             if not valid and mode != "split" and not allow_empty:
-                raise ValueError(f"No valid {mode} samples; check point classifications")
+                raise no_raster_samples(mode)
             mask = band = ds = None
             count = retained_count(report)
             if mode == "split":
@@ -507,7 +579,11 @@ def rasterize(path, cache, args, version, allow_empty=False):
                 classes = {str(int(float(k))): int(v) for k, v in bins.items()}
                 count = (classes.get("2", 0) + classes.get("6", 0)) or count
                 info = dict(path=str(path), size=stat.st_size, mtime=stat.st_mtime_ns,
-                            z_scale=factor*HEIGHT_SCALES[args.height_units], classes=classes, density=count)
+                            classes=classes, density=count)
+                if source.resolution:
+                    info["raster_cache_key"] = stamp
+                else:
+                    info["z_scale"] = meters_per_unit
                 if len(roof_indices):
                     # Canopy export replays these labels on the original LAS/LAZ.
                     # Keep the small index and discard the temporary classified copy.
@@ -518,7 +594,16 @@ def rasterize(path, cache, args, version, allow_empty=False):
                     index_stat = indices_path.stat()
                     info["roof_indices"] = dict(path=str(indices_path), size=index_stat.st_size,
                                                 mtime=index_stat.st_mtime_ns, count=len(roof_indices))
-                (target.parent/"cloud.json").write_text(json.dumps(info))
+                    if source.resolution:
+                        info["roof_indices"]["sha256"] = file_sha256(indices_path)
+                manifest = json.dumps(info, sort_keys=True).encode("utf-8")
+                if source.resolution:
+                    # Set the manifest hash before publishing the raster. A
+                    # reader can detect a stale or partially restored sidecar.
+                    view = gdal.Open(str(output), gdal.GA_Update)
+                    view.SetMetadataItem(catalog.CLOUD_MANIFEST_SHA256, hashlib.sha256(manifest).hexdigest())
+                    view = None
+                usgs.publish(target.parent/"cloud.json", manifest)
             if count:
                 spacing = args.resolution * math.sqrt(width*height/count)
                 print(f"{path.name}: {count:,} {mode} returns, approximate spacing {spacing:.2f} m. "
@@ -527,9 +612,9 @@ def rasterize(path, cache, args, version, allow_empty=False):
                 print(f"{path.name}: no usable {mode} returns.", flush=True)
             if args.despike is not None:
                 clean = Path(tmp)/"filtered.tif"
-                changed = despike(output, clean, args.despike / HEIGHT_SCALES[args.height_units])
+                changed = despike(output, clean, args.despike / raster_scale)
                 print(f"{path.name}: lowered {changed:,} of {valid:,} valid surface cells "
-                      f"({100*changed/valid:.2f}%).", flush=True)
+                      f"({100*changed/max(1, valid):.2f}%).", flush=True)
                 output = clean
             after = path.stat()
             if (after.st_size, after.st_mtime_ns) != (stat.st_size, stat.st_mtime_ns):
@@ -539,49 +624,107 @@ def rasterize(path, cache, args, version, allow_empty=False):
     return target
 
 
-def prepare(args, local_paths, existing_dem=False):
-    """Return only requested rasters, in deterministic priority order."""
-    args.cloud_paths = set()
-    root = args.input.resolve()
-    cache = (args.cache_dir or args.output.parent/".dem2tak").resolve()
-    remote = {}
+def survey_hint(url):
+    """Work-unit folder hint only. Never infer a CRS or Z units from its name."""
+    if not url:
+        return None
+    parts = unquote(urlsplit(url).path).strip("/").split("/")
+    if len(parts) >= 4 and parts[-2].lower() in {"laz", "las", "tiff"} and "Projects" in parts:
+        return parts[-3]
+    return None
+
+
+def discover(root, recursive, cache, grids, local_paths, problems=None):
+    """Retain the first list position and download identity through preparation."""
+    origins = {}
     if root.is_dir():
-        iterator = root.rglob("*") if args.recursive else root.iterdir()
-        grids = args.grids_dir.resolve()
+        iterator = root.rglob("*") if recursive else root.iterdir()
         paths = []
         for item in iterator:
-            suffix = item.suffix.lower()
-            if suffix not in CLOUD | RASTER or not item.is_file():
+            if item.suffix.lower() not in CLOUD | RASTER or not item.is_file():
                 continue
             p = item.resolve()
             if cache in p.parents or grids in p.parents or ".dem2tak" in p.parts:
                 continue
             paths.append(p)
-        paths.sort(key=lambda p: (str(p).casefold(), str(p)))
+        for p in sorted(paths, key=lambda p: (str(p).casefold(), str(p))):
+            origins[p] = catalog.Origin(p)
     elif root.suffix.lower() == ".txt":
-        paths = []
-        for line in root.read_text(encoding="utf-8-sig").splitlines():
+        for number, line in enumerate(root.read_text(encoding="utf-8-sig").splitlines(), 1):
             entry = line.strip()
             if not entry:
                 continue
-            if "://" in entry:
-                path = destination(entry, cache)
-                remote[entry] = path
-            else:
-                path = (root.parent/entry).resolve()
-                if not path.is_file():
-                    raise ValueError(f"Missing input: {path}")
-            paths.append(path)
+            url = entry if "://" in entry else None
+            try:
+                path = destination(url, cache) if url else (root.parent/entry).resolve()
+                if not url and not path.is_file():
+                    raise ValueError("Local input is missing. Restore the file or correct this list entry.")
+            except (OSError, ValueError) as error:
+                if problems is None:
+                    raise
+                path = root.parent / Path(entry).name if url else (root.parent/entry).absolute()
+                problems.add(catalog.Origin(path, url, number), error)
+                continue
+            origins.setdefault(path, catalog.Origin(path, url, number, survey_hint(url)))
     else:
-        paths = local_paths(root)
-    paths = list(dict.fromkeys(paths))
-    if not paths:
+        for path in local_paths(root):
+            origins[path] = catalog.Origin(path)
+    if not origins:
+        if problems is not None:
+            problems.check()
         raise ValueError("No matching TIFF, LAS or LAZ inputs")
-    clouds = [p for p in paths if p.suffix.lower() in CLOUD]
+    return list(origins.values())
+
+
+def association(origin, cache):
+    stat = origin.path.stat()
+    return cache / "metadata" / "origins" / (key([str(origin.path), stat.st_size, stat.st_mtime_ns]) + ".url")
+
+
+def pair_local(origins, listing, cache):
+    """Bind original URLs by exact, unique basename. Never enqueue a data request."""
+    links = {}
+    if listing:
+        if any(i.url for i in origins):
+            raise ValueError("--source-urls is for local inputs. Use a URL list by itself for downloads.")
+        for line, raw in enumerate(listing.read_text(encoding="utf-8-sig").splitlines(), 1):
+            url = raw.strip()
+            if not url:
+                continue
+            name = destination(url, cache).name
+            if name in links and links[name][0] != url:
+                raise ValueError(f"Two USGS URLs have the name {name}. Separate the surveys and their lists.")
+            links[name] = (url, line)
+        paired = [i.path.name for i in origins if i.path.name in links]
+        if not paired or len(set(paired)) != len(paired):
+            raise ValueError("No unique filename match. Keep the original names and use one survey folder per list.")
+    for item in origins:
+        if item.url:
+            yield item
+            continue
+        saved = association(item, cache)
+        if item.path.name in links:
+            url, line = links[item.path.name]
+        elif not listing and saved.is_file():
+            url, line = saved.read_text(encoding="utf-8").strip(), None
+            if destination(url, cache).name != item.path.name:
+                raise ValueError(f"{item.path.name}: saved URL mismatch. Supply the original --source-urls list.")
+        else:
+            yield item
+            continue
+        yield catalog.Origin(item.path, url, line, survey_hint(url))
+
+
+def acquire(args, local_paths, problems):
+    cache = (args.cache_dir or args.output.parent/".dem2tak").resolve()
+    origins = discover(args.input.resolve(), args.recursive, cache, args.grids_dir.resolve(), local_paths, problems)
+    remote = {item.url: item.path for item in origins if item.url}
+    clouds = [item for item in origins if item.path.suffix.lower() in CLOUD]
     if args.despike is not None and (not clouds or args.cloud in ("ground", "split")):
         raise ValueError("--despike requires surface LAS/LAZ inputs")
+    version = None
     if clouds:
-        if args.cloud == "split" and (not args.plan or args.infer_roofs):
+        if args.cloud == "split":
             check_split_dependencies()
         if args.pdal == "pdal" and not shutil.which(args.pdal):
             user_pdal = Path.home() / ".local" / "bin" / "pdal"
@@ -601,30 +744,112 @@ def prepare(args, local_paths, existing_dem=False):
     if remote:
         schedule = DownloadSchedule(args.download_start_interval)
         print(f"Minimum interval between file request starts: {schedule.interval:g}s", flush=True)
-        parallel("Download", list(by_host_turns(remote)), args.download_workers, partial(download, schedule=schedule))
-    if clouds:
-        fallback = [p for p in paths if p.suffix.lower() not in CLOUD]
-        def convert(path, stop):
-            if stop.is_set():
-                raise RuntimeError("Preparation interrupted")
+        origin_by_url = {origin.url: origin for origin in origins if origin.url}
+        def failed(item, error):
+            problems.add(origin_by_url[item[0]], error)
+        received = parallel("Download", list(by_host_turns(remote)), args.download_workers,
+                            partial(download, schedule=schedule), failed)
+        available = set(received)
+        origins = [item for item in origins if not item.url or item.path in available]
+    if getattr(args, "survey_version", None):
+        origins = list(pair_local(origins, args.source_urls, cache))
+        args.surveys = usgs.Surveys(args, online=bool(remote or args.source_urls or args.download_grids))
+    return origins, cache, version
+
+
+def identify(origins, args, cache, version, problems):
+    """Inspect every header, including files following a malformed input."""
+    def inspect(item, stop):
+        if stop.is_set():
+            raise RuntimeError("Preparation interrupted")
+        return read_cloud(item, args, cache, version)
+
+    clouds = [origin for origin in origins if origin.path.suffix.lower() in CLOUD]
+    print(f"Reading metadata for {len(origins):,} inputs...", flush=True)
+    rasters = []
+    for item in origins:
+        if item.path.suffix.lower() not in CLOUD:
             try:
-                return rasterize(path, cache, args, version, allow_empty=bool(fallback) or existing_dem)
-            except (RuntimeError, ValueError, KeyError, OverflowError) as exc:
-                raise ValueError(f"{path.name}: {exc}") from exc
-        rasters = parallel("Rasterize", clouds, args.cloud_workers, convert)
-        args.cloud_paths = set(rasters)
-        if args.cloud == "split":
-            usable = [p for p, r in zip(clouds, rasters)
-                      if json.loads((r.parent/"cloud.json").read_text())["classes"].get("2")]
-            if usable:
-                ground = copy.copy(args)
-                ground.cloud, ground.window_size = "ground", 3
-                ground_rasters = parallel("Ground", usable, args.cloud_workers,
-                                          lambda p, stop: rasterize(p, cache, ground, version))
-                rasters.extend(ground_rasters)
-            elif not fallback:
-                raise ValueError("Split mode needs ground. Include a matching bare-earth DEM or class 2 returns")
-        if fallback:
-            print(f"Using {len(fallback):,} DEM(s) as fallback below cloud rasters.", flush=True)
-        return rasters + fallback
-    return paths
+                rasters.append(catalog.identify_raster(item, args))
+            except SOURCE_ERRORS as error:
+                problems.add(item, error)
+            if rasters and len(rasters) % 50 == 0:
+                print(f"Indexed {len(rasters):,} raster headers", flush=True)
+    native = parallel("Cloud header", clouds, args.cloud_workers, inspect, problems.add) if clouds else []
+    return [source for source in native if source is not None] + rasters
+
+
+def source_problem(problems, source, error, *, detail=None):
+    evidence = source.evidence
+    origin = source.metadata.origin if source.metadata else catalog.Origin(source.path)
+    problems.add(origin, error, survey=evidence.get("workunit"), detail=detail)
+
+
+def materialize(sources, args, cache, version, existing_dem=False):
+    """Build raster views from resolved inputs, keeping cloud priority stable."""
+    clouds = [s for s in sources if s.metadata.grid is not None]
+    fallback = [s for s in sources if s.metadata.grid is None]
+    args.cloud_paths = set()
+    if not clouds:
+        return fallback
+
+    def convert(source, stop, settings, allow_empty):
+        if stop.is_set():
+            raise RuntimeError("Preparation interrupted")
+        path = rasterize(source, cache, settings, version, allow_empty)
+        return catalog.raster_view(path, source, settings)
+
+    problems = InputProblems()
+    failed = partial(source_problem, problems)
+    task = partial(convert, settings=args, allow_empty=bool(fallback) or existing_dem)
+    rasters = parallel("Rasterize", clouds, args.cloud_workers, task, failed)
+    problems.check()
+    args.cloud_paths = {r.path for r in rasters}
+    if args.cloud == "split":
+        usable = [s for s, r in zip(clouds, rasters)
+                  if cached_manifest(r.path, r.fingerprint)["classes"].get("2")]
+        if usable:
+            ground = copy.copy(args)
+            ground.cloud, ground.window_size = "ground", 3
+            task = partial(convert, settings=ground, allow_empty=False)
+            rasters.extend(parallel("Ground", usable, args.cloud_workers, task, failed))
+            problems.check()
+        elif not fallback:
+            raise ActionRequired("Split mode needs ground. No usable class 2 ground returns were found.",
+                                 "Add a bare-earth DEM that covers the crop alongside the lidar, "
+                                 "or choose a lidar survey with ground-classified returns.")
+    if fallback:
+        print(f"Using {len(fallback):,} DEM(s) as fallback below cloud rasters.", flush=True)
+    return rasters + fallback
+
+
+def prepare_sources(args, local_paths, existing_dem=False, preflight=None):
+    problems = InputProblems()
+    origins, cache, version = acquire(args, local_paths, problems)
+    sources = identify(origins, args, cache, version, problems)
+    for source in sources:
+        if source.metadata.grid is not None and not catalog.outside_crop(source.bounds, args):
+            try:
+                catalog.validate_grid(source)
+            except ValueError as error:
+                source_problem(problems, source, error)
+    if preflight is not None:
+        sources = preflight(sources, problems)
+    elif getattr(args, "survey_version", None):
+        sources = [s for s in sources if not catalog.outside_crop(s.bounds, args)]
+    problems.check()
+    if not sources:
+        raise ValueError("No source overlaps the requested area")
+    for source in sources:
+        origin = source.metadata.origin
+        if getattr(args, "survey_version", None) and origin.url:
+            saved = association(origin, cache)
+            link = urlsplit(origin.url)._replace(query="", fragment="").geturl()
+            if not saved.is_file() or saved.read_text(encoding="utf-8") != link:
+                usgs.publish(saved, link.encode())
+    return materialize(sources, args, cache, version, existing_dem)
+
+
+def prepare(args, local_paths, existing_dem=False):
+    """Compatibility entry point returning only the paths of prepared rasters."""
+    return [s.path for s in prepare_sources(args, local_paths, existing_dem)]

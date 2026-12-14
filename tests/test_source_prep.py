@@ -33,7 +33,7 @@ class Preparation(unittest.TestCase):
         self.root = Path(tmp.name)
         self.list = self.root/"urls.txt"
         self.db = self.root/"output.sqlite"
-        self.opts = ["--title", "test", "--workers", "1", "--vertical-crs", "HAE", "--min-zoom", "16", "--max-zoom", "17"]
+        self.opts = ["--title", "test", "--workers", "1", "--vertical-crs", "HAE", "--height-units", "meters", "--min-zoom", "16", "--max-zoom", "17"]
 
     def job(self, source, *extra, db=None):
         with redirect_stdout(io.StringIO()):
@@ -47,6 +47,26 @@ class Preparation(unittest.TestCase):
                 prep.destination(url, self.root)
         with self.assertRaises(ValueError):
             prep.Redirect().redirect_request(None, None, 302, "", {}, "http://rockyweb.usgs.gov/x")
+
+    def test_alpha6_completed_downloads_are_reused_without_network(self):
+        # Directory names captured from Alpha 6. Do not derive them with the current key function.
+        cache = self.root / "old" / ".dem2tak"
+        rows = [
+            ("https://rockyweb.usgs.gov/example.laz", b"LASF",
+             "716d54c6e8a67855a023e321d692afd2059e599b52bc528b044bfe63396ca1da"),
+            (URL, b"II*\0", "0ff2a7ccc724e97013cc8d9b40fc9af7304d60d024f26335633628b9dae1a865"),
+        ]
+        self.list.write_text("\n".join(url for url, _, _ in rows))
+        origins = prep.discover(self.list, False, cache, self.root/"grids", batch.input_paths)
+        self.assertEqual(len(origins), len(rows))
+        with patch.object(prep, "transfer", side_effect=AssertionError("Unexpected tile download")):
+            for origin, (url, signature, key) in zip(origins, rows):
+                path = cache / "downloads" / key / url.rsplit("/", 1)[1]
+                path.parent.mkdir(parents=True)
+                path.write_bytes(signature + b"fixture")
+                self.assertEqual(origin.path, path)
+                hit = prep.download((origin.url, origin.path), threading.Event(), prep.DownloadSchedule(0))
+                self.assertEqual(hit, path)
 
     @patch("source_prep.build_opener")
     def test_partial(self, opener):
@@ -96,10 +116,13 @@ class Preparation(unittest.TestCase):
         batch.resolve_settings(args)
         summary = dict(srs={"compoundwkt":CRS("EPSG:6576+6360").to_wkt()},
                        bounds=dict(minx=0,miny=0,maxx=10,maxy=10),num_points=10)
-        scale, grid = prep.grid_spec(summary,args)
+        scale, vertical, grid = prep.grid_spec(summary,args)
         self.assertAlmostEqual(scale,1200/3937)
         self.assertAlmostEqual(grid["resolution"]*scale,0.5)
+        self.assertEqual(vertical, "EPSG:5703")
         args.vertical_crs = "HAE"
+        self.assertEqual(prep.grid_spec(summary, args)[1], "EPSG:5703")
+        args.auto_source_crs = False
         with self.assertRaises(ValueError):
             prep.grid_spec(summary,args)
         summary["srs"] = {"wkt":CRS(6576).to_wkt()}
@@ -109,11 +132,11 @@ class Preparation(unittest.TestCase):
     def test_crs_in_las_reader_metadata(self):
         args = batch.parse_args(["a", "b"])
         batch.resolve_settings(args)
-        metadata = {"srs": {"compoundwkt": CRS("EPSG:6432+6360").to_wkt(),
-                            "wkt": CRS("EPSG:6432").to_wkt()}}
+        metadata = {"srs": {"compoundwkt": CRS("EPSG:6576+6360").to_wkt(),
+                            "wkt": CRS("EPSG:6576").to_wkt()}}
         for location in ("summary", "nested metadata", "metadata query", "missing"):
             with self.subTest(location=location):
-                summary = dict(bounds=dict(minx=3244000, miny=1477000, maxx=3244010, maxy=1477010),
+                summary = dict(bounds=dict(minx=1732000, miny=644000, maxx=1732010, maxy=644010),
                                num_points=100)
                 if location == "summary":
                     summary.update(metadata)
@@ -132,9 +155,38 @@ class Preparation(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "Missing CRS"):
                         prep.grid_spec(result, args)
                 else:
-                    scale, grid = prep.grid_spec(result, args)
+                    scale, vertical, grid = prep.grid_spec(result, args)
                     self.assertAlmostEqual(scale, 1200/3937)
-                    self.assertEqual(CRS(grid["override_srs"]).to_epsg(), 6432)
+                    self.assertEqual(vertical, "EPSG:5703")
+                    self.assertEqual(CRS(grid["override_srs"]).to_epsg(), 6576)
+
+    def test_legacy_harn_label_requires_matching_projection(self):
+        args = batch.parse_args(["a", "b"])
+        batch.resolve_settings(args)
+        compound = CRS("EPSG:2919+6360").to_json_dict()
+        projected = compound["components"][0]
+        projected.pop("id")
+        base = projected["base_crs"]
+        base.pop("id")
+        base["name"] = "datum: D_North_American_1983_HARN"
+        base["datum"].pop("id", None)
+        base["datum"]["name"] = "unnamed"
+
+        def detected():
+            summary = dict(srs={"compoundwkt": CRS.from_json_dict(compound).to_wkt()},
+                           bounds=dict(minx=0, miny=0, maxx=10, maxy=10), num_points=100)
+            return prep.grid_spec(summary, args)
+
+        factor, vertical, grid = detected()
+        self.assertEqual(vertical, "EPSG:5703")
+        self.assertAlmostEqual(factor, 1200 / 3937)
+        self.assertEqual(CRS(grid["override_srs"]).datum, CRS(2919).datum)
+        base["name"] = "unidentified local datum"
+        self.assertEqual(CRS(detected()[2]["override_srs"]).datum.name, "unnamed")
+        base["name"] = "datum: D_North_American_1983_HARN"
+        easting = next(p for p in projected["conversion"]["parameters"] if p["id"]["code"] == 8826)
+        easting["value"] += 10000
+        self.assertEqual(CRS(detected()[2]["override_srs"]).datum.name, "unnamed")
 
     def cloud(self, height, code=2):
         points = self.root/"points.csv"
@@ -295,7 +347,7 @@ class Preparation(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pdal"), "Install optional PDAL CLI for integration tests")
     def test_auto_zoom_cache_migration_and_frozen_zoom(self):
         src = self.cloud(100)
-        self.opts = ["--vertical-crs","HAE","--workers","1"]
+        self.opts = ["--vertical-crs","HAE","--height-units","meters","--workers","1"]
         self.job(src,"--plan")
         cached, = (self.root/".dem2tak"/"rasters").glob("*/*.tif")
         self.assertEqual(prep.cached_count(cached),1800)

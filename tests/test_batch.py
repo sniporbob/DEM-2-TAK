@@ -10,10 +10,11 @@ from unittest.mock import patch
 
 import numpy as np
 from osgeo import gdal, osr
-from pyproj import Transformer
+from pyproj import CRS, Transformer
 
 import dem_to_atak as batch
 import terrain_core as core
+from grid_paths import GRIDS
 
 gdal.UseExceptions()
 ROI = (-84.004, 35.998, -83.994, 36.003)
@@ -31,6 +32,7 @@ def create_dem(path, bbox, value, epsg=4326, nodata_hole=False):
     data=np.full((height,width),value,dtype=np.float32)
     if nodata_hole:
         data[30:66,30:66]=-9999
+    ds.GetRasterBand(1).SetUnitType("m")
     ds.GetRasterBand(1).SetNoDataValue(-9999)
     ds.GetRasterBand(1).WriteArray(data)
     ds=None
@@ -106,6 +108,29 @@ class BatchTests(unittest.TestCase):
         self.assertAlmostEqual(native_query(out,-84.002,36.0005),100,places=5)
         self.assertAlmostEqual(native_query(out,-83.997,36.0005),200,places=5)
         self.assertAlmostEqual(native_query(out,-83.9997,36.0005),100,places=5)
+
+    @unittest.skipUnless((GRIDS / "us_noaa_g1999u07.tif").is_file(), "Install the NAVD88 test grid")
+    def test_tagged_tiffs_mix_vertical_datums_and_units_on_resume(self):
+        left = self.inputs / "a_ellipsoid.tif"
+        right = self.inputs / "b_navd88.tiff"
+        create_dem(left, (-84.004, 35.998, -84.000, 36.003), 100)
+        create_dem(right, (-83.999, 35.998, -83.994, 36.003), 100 / core.HEIGHT_SCALES["us-survey-feet"])
+        for path, epsg, units in ((left, 4979, "m"), (right, "EPSG:4326+6360", "US survey foot")):
+            ds = gdal.Open(str(path), gdal.GA_Update)
+            ds.SetProjection(CRS(epsg).to_wkt())
+            ds.GetRasterBand(1).SetUnitType(units)
+            ds = None
+
+        opts = ["--grids-dir", str(GRIDS), "--workers", "2"]
+        self.assertEqual(self.run_job(self.args(extra=[*opts, "--stop-after", "1"]))["state"], "paused")
+        self.assertEqual(self.run_job(self.args(extra=[*opts, "--resume"]))["state"], "complete")
+        path = self.root / "out.sqlite"
+        self.assertAlmostEqual(native_query(path, -84.002, 36.0005), 100)
+        lon, lat = -83.996, 36.0005
+        operation, _ = core.coordinate_operation(CRS(4326), "EPSG:5703", ROI, GRIDS, False)
+        x, y, _ = operation.transform(lon, lat, 0, direction="INVERSE")
+        expected = operation.transform(x, y, 100)[2]
+        self.assertAlmostEqual(native_query(path, lon, lat), expected, delta=.051)
 
     def test_nodata_in_first_source_falls_back_to_next(self):
         create_dem(self.inputs/"a.tif",ROI,100,nodata_hole=True)

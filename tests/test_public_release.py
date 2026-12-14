@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from osgeo import gdal
+
 import dem_to_atak as batch
 from grid_paths import GRIDS
 from test_batch import create_dem, native_query, tile_rows
@@ -35,7 +37,13 @@ class PublicReleaseTests(unittest.TestCase):
                             ("us_noaa_g1999u07.tif", "us_noaa_nadcon5_nad83_1986_nad83_harn_conus.tif")),
                          "Download test grids with tools/download_test_grids.py")
     def test_fresh_defaults_produce_navd88_to_hae_terrain_at_zoom16(self):
+        self.source = self.root/"USGS_1M_17_x24y399_test.tif"
         create_dem(self.source,(-83.921,35.960,-83.920,35.961),300,26917)
+        ds = gdal.Open(str(self.source), gdal.GA_Update)
+        x, _, _, y, _, _ = ds.GetGeoTransform()
+        ds.SetGeoTransform((x, 1, 0, y, 0, -1))
+        ds.GetRasterBand(1).SetUnitType("")
+        ds = None
         result=self.run_job([str(self.source),str(self.output),"--workers","1","--grids-dir",str(GRIDS)])
         self.assertEqual(result["state"],"complete")
         config=json.loads(batch.read_snapshot(self.output)["state"]["config"])

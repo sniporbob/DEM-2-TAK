@@ -128,11 +128,8 @@ machines. Then remove only the exact empty lock directory:
 rmdir /mnt/atak/output/Terrain.sqlite.lock
 ```
 
-If it is not empty, investigate rather than forcing recursive deletion.
-Preserve SQLite `-journal`, `-wal` and `-shm` recovery files. On an authorized
-resume/update the converter opens the output for SQLite recovery before
-reading its saved state; do not delete journals to make an error disappear.
-Retry the matching destination probe if the mount itself has changed.
+If the directory is nonempty, investigate its contents before removing anything.
+Keep the SQLite `-journal`, `-wal` and `-shm` files. Run resume or update to let SQLite recover before reading the saved job. For `unix-dotfile` jobs, the converter holds the dotfile lock while SQLite performs rollback using its native locks. If recovery fails on the mount, place the database and its recovery files together on a local disk and retry. Keep the registered terrain sources and cache files at their recorded paths.
 
 ## References
 

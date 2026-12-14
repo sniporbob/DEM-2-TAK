@@ -129,7 +129,11 @@ os._exit(42)
         # The child is confirmed dead. Only this test, never the converter,
         # explicitly removes the stale empty lock directory.
         lock.rmdir()
+        with self.assertRaisesRegex(ValueError, "SQLite recovery is needed"):
+            self.run_job(self.args("crash.sqlite", "unix-dotfile", ["--resume", "--plan"]))
+        self.assertTrue(Path(str(path) + "-journal").exists())
         self.run_job(self.args("crash.sqlite", "unix-dotfile", ["--resume", "--workers", "2"]))
+        self.assertFalse(Path(str(path) + "-journal").exists())
         self.run_job(self.args("reference.sqlite"))
         self.assertEqual(tile_rows(path), tile_rows(self.root / "reference.sqlite"))
         with closing(sqlite3.connect(path)) as db:

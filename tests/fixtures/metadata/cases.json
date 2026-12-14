@@ -1,0 +1,155 @@
+[
+  {
+    "file": "USGS_OPR_MI_31County_2016_A16_027230.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/MI_31County_2016_A16/MI_31Co_Jackson_2016/TIFF/USGS_OPR_MI_31County_2016_A16_027230.tif",
+    "workunit": "MI_31Co_Jackson_2016",
+    "original_pixel": [
+      625,
+      625
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 991.5770263671875,
+    "expected_horizontal": 6499,
+    "expected_ref": "EPSG:5703",
+    "expected_unit": "feet"
+  },
+  {
+    "file": "USGS_OPR_MI_FEMA_2019_C19_432435.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/MI_FEMA_2019_C19/MI_FEMA_Crawford_Kalkaska_2019/TIFF/USGS_OPR_MI_FEMA_2019_C19_432435.tif",
+    "workunit": "MI_FEMA_Crawford_Kalkaska_2019",
+    "original_pixel": [
+      625,
+      625
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 1043.2080078125,
+    "expected_horizontal": 6494,
+    "expected_ref": "EPSG:5703",
+    "expected_unit": "feet"
+  },
+  {
+    "file": "USGS_OPR_NE_NRCS_OrthoLidar_2017_D18_dem_14T_NL_9797.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/NE_NRCS_OrthoLidar_2017_D18/NE_NRCS_OrthoLidar_B4_2017/TIFF/USGS_OPR_NE_NRCS_OrthoLidar_2017_D18_dem_14T_NL_9797.tif",
+    "workunit": "NE_NRCS_OrthoLidar_B4_2017",
+    "original_pixel": [
+      550,
+      131
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 498.72601318359375,
+    "expected_horizontal": 6343,
+    "expected_ref": "EPSG:5703",
+    "expected_unit": "meters"
+  },
+  {
+    "file": "USGS_OPR_OR_NorthEastGaps_D24_s14250w14370.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/OR_NorthEastGaps_D24/OR_NorthEastGaps_4_D24/TIFF/USGS_OPR_OR_NorthEastGaps_D24_s14250w14370.tif",
+    "workunit": "OR_NorthEastGaps_4_D24",
+    "original_pixel": [
+      1454,
+      88
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 661.4967041015625,
+    "expected_horizontal": 6557,
+    "expected_ref": "EPSG:5703",
+    "expected_unit": "feet"
+  },
+  {
+    "file": "USGS_OPR_PI_CNMI_2019_D19_36309955.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/PI_CNMI_2019_D19/PI_CNMI_hydroflattened_ellipsoid_2019/TIFF/USGS_OPR_PI_CNMI_2019_D19_36309955.tif",
+    "workunit": "PI_CNMI_hydroflattened_ellipsoid_2019",
+    "original_pixel": [
+      136,
+      222
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 121.41999816894531,
+    "expected_horizontal": 8693,
+    "expected_ref": "HAE",
+    "expected_unit": "meters"
+  },
+  {
+    "file": "USGS_OPR_PR_PRVI_A_2018_19QFA17502850.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/PR_PRVI_A_2018/TIFF/USGS_OPR_PR_PRVI_A_2018_19QFA17502850.tif",
+    "workunit": "PR_PRVI_A_2018",
+    "original_pixel": [
+      2839,
+      2673
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 0.5075629949569702,
+    "expected_horizontal": 6566,
+    "expected_ref": "EPSG:6641",
+    "expected_unit": "meters"
+  },
+  {
+    "file": "USGS_OPR_TN_DavidsonCounty_D22_001130.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TN_DavidsonCounty_D22/TN_DavidsonCo_1_2022/TIFF/USGS_OPR_TN_DavidsonCounty_D22_001130.tif",
+    "workunit": "TN_DavidsonCo_1_2022",
+    "original_pixel": [
+      1472,
+      769
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 574.1099853515625,
+    "expected_horizontal": 6576,
+    "expected_ref": "EPSG:5703",
+    "expected_unit": "us-survey-feet"
+  },
+  {
+    "file": "USGS_OPR_TN_Eastern_TN_LiDAR_2016_B16_2556349NW.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TN_Eastern_TN_LiDAR_2016_B16/TN_Eastern_2_16_B16_Del2_2016/TIFF/USGS_OPR_TN_Eastern_TN_LiDAR_2016_B16_2556349NW.tif",
+    "workunit": "TN_Eastern_2_16_B16_Del2_2016",
+    "original_pixel": [
+      1400,
+      800
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 4750.080078125,
+    "expected_horizontal": 6576,
+    "expected_ref": "EPSG:5703",
+    "expected_unit": "us-survey-feet"
+  },
+  {
+    "file": "USGS_OPR_TN_Scott_D24_2318813NE.tif",
+    "source": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/OPR/Projects/TN_Scott_D24/TN_Scott_1_D24/TIFF/USGS_OPR_TN_Scott_D24_2318813NE.tif",
+    "workunit": "TN_Scott_1_D24",
+    "original_pixel": [
+      171,
+      2000
+    ],
+    "sample_pixel": [
+      16,
+      16
+    ],
+    "raw": 1585.706787109375,
+    "expected_horizontal": 6576,
+    "expected_ref": "EPSG:5703",
+    "expected_unit": "us-survey-feet"
+  }
+]

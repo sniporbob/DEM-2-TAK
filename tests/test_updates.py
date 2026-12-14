@@ -158,9 +158,9 @@ class UpdateTests(unittest.TestCase):
         original = batch.inspect_source
         grids = self.root / "grids"
 
-        def shifted_footprint(path):
+        def shifted_footprint(path, auto_source_crs=True):
             self.assertIn(str(grids), batch.datadir.get_data_dir().split(os.pathsep))
-            source = original(path)
+            source = original(path, auto_source_crs)
             bounds = tuple(coordinate + .000003 for coordinate in source.bounds)
             return batch.Source(path, source.crs, bounds, {**source.fingerprint, "bounds": bounds})
 

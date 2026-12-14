@@ -6,11 +6,13 @@ Requires GDAL, NumPy and pyproj; preserves the tested V1.1 height pipeline.
 """
 
 from functools import lru_cache
+from http.client import HTTPException
 import json
 import math
 import os
 from pathlib import Path
 import struct
+import tempfile
 import urllib.request
 import warnings
 import zlib
@@ -21,6 +23,8 @@ from pyproj import CRS, Transformer, datadir, network, __version__ as pyproj_ver
 from pyproj.crs import CompoundCRS
 from pyproj.enums import TransformDirection
 from pyproj.transformer import AreaOfInterest, TransformerGroup
+
+from input_diagnostics import ActionRequired
 
 VERSION = "1.5.0"
 DEFAULT_MIN_ZOOM = 8
@@ -35,6 +39,10 @@ HEIGHT_SCALES = {"meters": 1.0, "feet": 0.3048, "us-survey-feet": 1200 / 3937}
 
 class GridsDownloaded(Exception):
     pass
+
+
+class OperationCoverageError(ValueError):
+    """No complete verified operation covers the given contributing area."""
 
 
 class SamplingConvergenceError(ValueError):
@@ -78,6 +86,61 @@ def covers(area, bbox):
     return west <= bbox[0] and south <= bbox[1] and east >= bbox[2] and north >= bbox[3]
 
 
+def downloadable_grid(grid):
+    return (grid.open_license and grid.direct_download
+            and grid.url.startswith("https://cdn.proj.org/")
+            and Path(grid.short_name).name == grid.short_name)
+
+
+def download_grid(grid, grids_dir):
+    """Publish only a complete grid. Parallel commands use separate temporary files."""
+    dest = grids_dir / grid.short_name
+    print("Downloading transformation grid:", grid.short_name, flush=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix=".proj-download-", dir=grids_dir) as work:
+            partial = Path(work) / dest.name
+            with urllib.request.urlopen(grid.url, timeout=60) as response, partial.open("wb") as out:
+                size = 0
+                while block := response.read(1024 * 1024):
+                    size += len(block)
+                    if size > 200 * 1024 * 1024:
+                        raise ValueError("Grid exceeds the 200 MiB automatic-download limit.")
+                    out.write(block)
+            if not size:
+                raise ValueError("The grid download was empty.")
+            if dest.suffix.lower() in {".tif", ".tiff"}:
+                with partial.open("rb") as stream:
+                    if stream.read(4) not in (b"II*\0", b"MM\0*", b"II+\0", b"MM\0+"):
+                        raise ValueError("The grid download has an invalid TIFF header.")
+            os.replace(partial, dest)
+    except (OSError, ValueError, HTTPException) as error:
+        raise ActionRequired(f"Could not download transformation grid {grid.short_name}.",
+                             "Check your connection and that --grids-dir is writable, then retry "
+                             "with --download-grids.", detail=str(error)) from error
+
+
+def require_grids(grids, grids_dir, allow_download):
+    names = ", ".join(grid.short_name for grid in grids)
+    manual = [grid.short_name for grid in grids if not downloadable_grid(grid)]
+    if manual:
+        raise ActionRequired("A required grid must be obtained manually. " + ", ".join(manual) + ".",
+                             f"Install it from the survey or grid provider in {grids_dir}, "
+                             "or select a different survey with a supported height conversion.")
+    if not allow_download:
+        raise ActionRequired(f"Missing PROJ grids: {names}.",
+                             "Run the same command online with --download-grids. "
+                             "Keep the grid folder to use the data offline.")
+    pending = [grid for grid in grids if not (grids_dir / grid.short_name).exists()]
+    if not pending:
+        raise ActionRequired(f"PROJ could not use these existing grid files: {names}.",
+                             "For a new build, choose a fresh --grids-dir and run with --download-grids. "
+                             "For a saved job, restore the original grid files.")
+    for grid in pending:
+        download_grid(grid, grids_dir)
+    # PROJ can cache an initial missing-grid lookup for the process lifetime.
+    raise GridsDownloaded()
+
+
 def coordinate_operation(horizontal, vertical, bbox, grids_dir, allow_download):
     """Choose a non-ballpark operation and require its grids to be present."""
     grids_dir = register_grids(grids_dir)
@@ -94,46 +157,25 @@ def coordinate_operation(horizontal, vertical, bbox, grids_dir, allow_download):
     if not group.best_available or not group.transformers:
         candidates = [op for op in group.unavailable_operations if covers(op.area_of_use, bbox)]
         if not candidates:
-            raise ValueError("No complete non-ballpark transformation covers this area; split the region or inspect its CRS")
+            raise OperationCoverageError("No verified height conversion covers this area. "
+                                         "Restore the matching survey metadata or choose a different survey.")
         missing = [grid for grid in candidates[0].grids if not grid.available]
         if not missing:
-            raise ValueError("The required coordinate operation is unavailable")
-        if not allow_download:
-            names = ", ".join(grid.short_name for grid in missing)
-            raise ValueError("Missing PROJ grids: " + names + ". Use --download-grids to obtain them")
-        for grid in missing:
-            if (not grid.open_license or not grid.direct_download
-                    or not grid.url.startswith("https://cdn.proj.org/")
-                    or Path(grid.short_name).name != grid.short_name):
-                raise ValueError("A required grid must be obtained manually: " + grid.short_name)
-            destination = grids_dir / grid.short_name
-            if destination.exists():
-                continue
-            partial = destination.with_name(destination.name + ".partial")
-            print("Downloading transformation grid:", grid.short_name, flush=True)
-            try:
-                with urllib.request.urlopen(grid.url, timeout=60) as response, partial.open("xb") as out:
-                    total = 0
-                    while block := response.read(1024 * 1024):
-                        total += len(block)
-                        if total > 200 * 1024 * 1024:
-                            raise ValueError("Grid exceeds the 200 MiB automatic-download limit")
-                        out.write(block)
-                os.replace(partial, destination)
-            finally:
-                partial.unlink(missing_ok=True)
-        # PROJ can cache an initial missing-grid lookup for the process lifetime.
-        # The CLI restarts once, before opening the DEM or output database.
-        raise GridsDownloaded()
+            raise ActionRequired("The required coordinate operation is unavailable.",
+                                 "Check that the original projection and survey files are present, "
+                                 "or select a different survey for the area.")
+        require_grids(missing, grids_dir, allow_download)
     operation = next((op for op in group.transformers if covers(op.area_of_use, bbox)), None)
     if operation is None:
-        raise ValueError("Available coordinate operations do not cover the whole requested area")
+        raise OperationCoverageError("No single verified height conversion covers the whole requested area. "
+                                     "Check the crop and choose a survey that covers it.")
     if vertical != "HAE" and "vgridshift" not in operation.definition:
-        raise ValueError("Selected operation lacks a vertical grid shift; refusing to change the height label")
+        raise ActionRequired("The available conversion cannot convert the file’s elevations to the required height reference.",
+                             "Restore the survey’s original height metadata or choose a different survey.")
     return operation, source
 
 
-def bilinear_at(dataset, x, y, height_scale=1.0, edge_extend=False):
+def bilinear_at(dataset, x, y, height_scale=None, edge_extend=False):
     """Sample DEM pixel centers, with bounded read windows and strict nodata."""
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     shape = x.shape
@@ -152,6 +194,12 @@ def bilinear_at(dataset, x, y, height_scale=1.0, edge_extend=False):
         py = np.clip(py, 0, height - 1)
     result = np.full(px.shape, np.nan)
     band = dataset.GetRasterBand(1)
+    if height_scale is None:
+        # A standalone read has no frozen interpretation. Batch jobs pass an
+        # explicit factor (legacy) or an explicit encoding (new scaled data).
+        scale = band.GetScale() if hasattr(band, "GetScale") else None
+        offset = band.GetOffset() if hasattr(band, "GetOffset") else None
+        height_scale = (1., scale if scale is not None else 1., offset or 0.)
     nodata = band.GetNoDataValue()
     has_mask = band.GetMaskFlags() != gdal.GMF_ALL_VALID
 
@@ -202,7 +250,15 @@ def bilinear_at(dataset, x, y, height_scale=1.0, edge_extend=False):
                 good &= mask[cy-top, cx-left] != 0
             accepted &= good | (weight <= 1e-12)
             weighted += np.where(good, values, 0) * weight
-        result[indices[accepted]] = weighted[accepted] * height_scale
+        # Affine encoding commutes with interpolation. Only transform accepted
+        # raw samples so a stored NoData sentinel never becomes a valid height.
+        values = weighted[accepted]
+        if isinstance(height_scale, tuple):
+            units, scale, offset = height_scale
+            values = (values * scale + offset) * units
+        else:
+            values = values * height_scale
+        result[indices[accepted]] = values
 
     read(np.flatnonzero(valid))
     return result.reshape(shape)
@@ -267,7 +323,7 @@ def sampling_position_error_m(dataset, operation, longitude, latitude, hae, x, y
     return np.asarray(geod.inv(*inputs)[2]).reshape(shape)
 
 
-def sample_hae(dataset, operation, longitude, latitude, height_scale=1.0, edge_extend=False):
+def sample_hae(dataset, operation, longitude, latitude, height_scale=None, edge_extend=False):
     """Inverse-map sample positions, then transform measured DEM heights to HAE.
 
     Two passes account for the very small height dependence of the horizontal

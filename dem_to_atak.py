@@ -9,7 +9,6 @@ import argparse
 from collections import OrderedDict, defaultdict, deque
 from concurrent.futures import ProcessPoolExecutor, TimeoutError as FutureTimeout, CancelledError
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
 import hashlib
@@ -31,17 +30,19 @@ from pyproj import CRS, Transformer, datadir, network, __version__ as pyproj_ver
 
 import terrain_core as core
 import source_prep
+from input_diagnostics import InputProblems
+from source_catalog import BOUNDS_PAD_DEG, RESOLUTION_VERSION, Origin, Resolution, Source, inspect_source, restore
 import cloud_zoom
+import ground_check
 import canopy
 from check_output import check_output_folder, reject_gvfs_output
-from sqlite_io import connect_database, recover_output_if_needed, VFS_CHOICES
+from sqlite_io import connect_database, has_recovery_files, recover_output_if_needed, VFS_CHOICES
 
-VERSION = "1.7.0"
+VERSION = "1.7.0-rc3"
 DEFAULT_COMMIT_EVERY = 250
 DEFAULT_OPEN_FILES = 4
 DEFAULT_GDAL_CACHE_MB = 256
 DEFAULT_VERTICAL_CRS = "EPSG:5703"
-BOUNDS_PAD_DEG = 0.001
 DEFAULT_BATCH_SIZE = 8
 _WORKER = None
 _CANOPY_WORKER = None
@@ -59,14 +60,6 @@ def default_workers():
 def default_grids_dir():
     cache = Path(os.environ.get("XDG_CACHE_HOME") or str(Path.home()/".cache")).expanduser()
     return cache / "atak-terrain" / "proj_grids"
-
-
-@dataclass
-class Source:
-    path: Path
-    crs: CRS
-    bounds: tuple
-    fingerprint: dict
 
 
 def utc_now():
@@ -105,50 +98,12 @@ def input_paths(input_path, recursive=False, grids_dir=None):
     return files
 
 
-def inspect_source(path):
-    ds = gdal.Open(str(path), gdal.GA_ReadOnly)
-    if ds is None or ds.RasterCount != 1 or not ds.GetProjection():
-        raise ValueError(f"Not a georeferenced single-band DEM: {path}")
-    crs = CRS.from_wkt(ds.GetProjection()).to_2d()
-    gt, width, height = ds.GetGeoTransform(), ds.RasterXSize, ds.RasterYSize
-    # Densify all four raster edges. A projected rectangle can be diagonal or
-    # curved in latitude/longitude, including across its nominal UTM zone edge.
-    t = np.linspace(0, 1, 33)
-    px = np.r_[t*width, np.full_like(t, width), (1-t)*width, np.zeros_like(t)]
-    py = np.r_[np.zeros_like(t), t*height, np.full_like(t, height), (1-t)*height]
-    x, y = gt[0]+gt[1]*px+gt[2]*py, gt[3]+gt[4]*px+gt[5]*py
-    transformer = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
-    lon, lat = transformer.transform(x, y, errcheck=True)
-    bounds = (float(np.min(lon))-BOUNDS_PAD_DEG, float(np.min(lat))-BOUNDS_PAD_DEG,
-              float(np.max(lon))+BOUNDS_PAD_DEG, float(np.max(lat))+BOUNDS_PAD_DEG)
-    if not (-180 < bounds[0] < bounds[2] < 180 and -90 < bounds[1] < bounds[3] < 90):
-        raise ValueError(f"Unsupported footprint (including antimeridian crossings): {path}")
-    dependencies = []
-    for filename in sorted(set(ds.GetFileList() or [str(path)])):
-        item = Path(filename).resolve()
-        if not item.is_file():
-            raise ValueError("Resume tracking requires local input dependencies: " + str(item))
-        stat = item.stat()
-        dependencies.append({"path": str(item), "bytes": stat.st_size, "mtime_ns": stat.st_mtime_ns})
-    band = ds.GetRasterBand(1)
-    fingerprint = {"path": str(path), "dependencies": dependencies, "crs_wkt": crs.to_wkt(),
-                   "geotransform": gt, "shape": [width, height], "nodata": band.GetNoDataValue(),
-                   "datatype": band.DataType, "unit": band.GetUnitType(), "bounds": bounds}
-    identity = ds.GetMetadataItem(source_prep.IDENTITY)
-    if identity:
-        fingerprint["cloud"] = identity
-        fingerprint["cloud_mode"] = ds.GetMetadataItem("DEM2TAK_MODE")
-    band = None
-    ds = None
-    return Source(path, crs, bounds, fingerprint)
-
-
-def catalog(input_path, recursive=False, grids_dir=None):
+def catalog(input_path, recursive=False, grids_dir=None, auto_source_crs=True):
     sources = []
     paths = input_path if isinstance(input_path, list) else input_paths(input_path, recursive, grids_dir)
     print(f"Reading metadata for {len(paths):,} sources...", flush=True)
     for i, path in enumerate(paths, 1):
-        sources.append(inspect_source(path))
+        sources.append(inspect_source(path, auto_source_crs))
         if i % 50 == 0:
             print(f"Indexed {i:,}/{len(paths):,} source headers", flush=True)
     return sources
@@ -251,8 +206,8 @@ def assemble_tile(z, x, y, bbox, index, operations, cache, scale, progress=None,
         if progress is not None:
             progress(z, x, y, number - 1, len(candidates), source.path.name, "reading")
         try:
-            sampled, _ = core.sample_hae(cache.get(source), operations[source.crs.to_wkt()],
-                                        lon[wanted], lat[wanted], scale, edge_extend=True)
+            sampled, _ = core.sample_hae(cache.get(source), operations[source.operation_key],
+                                        lon[wanted], lat[wanted], source.height_scale(scale), edge_extend=True)
         except core.SamplingConvergenceError as error:
             error.details["context"] = {"source_path": str(source.path), "source_crs": source.crs.to_string(),
                                         "source_crs_wkt": source.crs.to_wkt(), "source_bounds": source.bounds,
@@ -270,6 +225,10 @@ def grid_fingerprints(operations, grids_dir):
     for op in operations.values():
         for value in re.findall(r"\bgrids=([^\s]+)", op.definition):
             names.update(n.lstrip("@") for n in value.split(",") if n not in ("null", "@null"))
+    return fingerprint_grids(names, grids_dir)
+
+
+def fingerprint_grids(names, grids_dir):
     directories = [Path(grids_dir), *[Path(p) for p in datadir.get_data_dir().split(os.pathsep)]]
     results = []
     for name in sorted(names):
@@ -285,23 +244,56 @@ def grid_fingerprints(operations, grids_dir):
     return results
 
 
-def operations_for(sources, bbox, args):
+def operations_for(sources, bbox, args, problems=None):
+    report = problems if problems is not None else InputProblems()
     groups = defaultdict(list)
     for source in sources:
-        groups[source.crs.to_wkt()].append(intersection(source.bounds,bbox))
+        area = intersection(source.bounds, bbox)
+        if area:
+            groups[source.operation_key].append((source, area))
     operations, info, downloaded = {}, {}, False
-    for crs, bounds in groups.items():
-        area = union_bounds(bounds)
+    for key, group in groups.items():
+        source = group[0][0]
+        area = union_bounds([area for _, area in group])
+        vertical = source.vertical_crs or args.vertical_crs
         try:
-            op, _ = core.coordinate_operation(CRS.from_wkt(crs), args.vertical_crs,
-                                               area, args.grids_dir, args.download_grids)
-            operations[crs] = op
-            info[crs] = {"name": op.description, "accuracy_m": op.accuracy, "pipeline": op.definition}
+            op, _ = core.coordinate_operation(source.crs, vertical, area, args.grids_dir, args.download_grids)
+            operations[key] = op
+            info[key] = {"name": op.description, "accuracy_m": op.accuracy, "pipeline": op.definition}
         except core.GridsDownloaded:
             downloaded = True
+        except core.OperationCoverageError as error:
+            if len(group) == 1:
+                source_prep.source_problem(report, source, error, detail=f"{source.crs.name}, {vertical}")
+            else:
+                downloaded |= check_individual_operations(group, vertical, args, report)
+        except (ValueError, RuntimeError, OSError) as error:
+            for source, _ in group:
+                source_prep.source_problem(report, source, error, detail=f"{source.crs.name}, {vertical}")
     if downloaded:
         raise core.GridsDownloaded()
+    if problems is None:
+        report.check()
     return operations, info
+
+
+def check_individual_operations(group, vertical, args, report):
+    """Recommend separate builds only if each clipped footprint checks out."""
+    downloaded, failed = False, False
+    for source, area in group:
+        try:
+            core.coordinate_operation(source.crs, vertical, area, args.grids_dir, args.download_grids)
+        except core.GridsDownloaded:
+            downloaded = True
+        except (ValueError, RuntimeError, OSError) as error:
+            failed = True
+            source_prep.source_problem(report, source, error, detail=f"{source.crs.name}, {vertical}")
+    if not downloaded and not failed:
+        for source, _ in group:
+            source_prep.source_problem(report, source,
+                "Each file has a verified conversion, but one operation cannot cover this group. "
+                "Use separate output databases for the contributing areas.")
+    return downloaded
 
 
 def serialized(value):
@@ -385,31 +377,90 @@ def read_snapshot(path, vfs="default"):
         raise ValueError("This file is not a resumable/updateable converter database: " + str(error)) from error
 
 
+def comparison_fingerprint(record):
+    """Keep provenance changes from triggering writes to unchanged terrain."""
+    if "resolution" not in record:
+        return record
+    resolution = Resolution.from_record(record["resolution"])
+    return {**record, "resolution": {**resolution.numerical(),
+                                     "path": str(resolution.origin.path),
+                                     "cloud_stat": resolution.cloud_stat}}
+
+
 def same_source(current, registered):
     # A newly available PROJ grid can move the derived WGS84 footprint
     # without changing any input files or their native georeferencing.
-    return same({**current, "bounds": registered["bounds"]}, registered)
+    return same(comparison_fingerprint({**current, "bounds": registered["bounds"]}),
+                comparison_fingerprint(registered))
+
+
+def record_signature(source, path):
+    """Identify the main raster even when a survey sidecar has changed."""
+    return next(((item["bytes"], item["mtime_ns"]) for item in source["dependencies"]
+                 if item["path"] == str(path)), None)
+
+
+def check_update_resolutions(previous, incoming, problems):
+    """A metadata refresh cannot silently reinterpret registered input bytes."""
+    old = {}
+    for source in previous["sources"]:
+        if "resolution" in source:
+            resolution = Resolution.from_record(source["resolution"])
+            old[resolution.origin.path] = source, resolution
+    for source in incoming:
+        selected = source.resolution
+        if selected is None or selected.origin.path not in old:
+            continue
+        saved, original = old[selected.origin.path]
+        if selected.cloud_stat is not None:
+            same_input = selected.cloud_stat == original.cloud_stat
+        else:
+            signature = record_signature(source.fingerprint, selected.origin.path)
+            same_input = signature is not None and signature == record_signature(saved, original.origin.path)
+        if same_input and selected.numerical() != original.numerical():
+            source_prep.source_problem(problems, source,
+                "Height or map interpretation changed for this registered file. "
+                "Build to a new SQLite filename to apply the corrected metadata.")
 
 
 def saved_sources(fingerprints, supplied=None):
     """Reopen registered rasters; omitted inputs never silently remove sources."""
     supplied = supplied or {}
     result = []
+    problems = InputProblems()
     for fingerprint in fingerprints:
         key = path_key(fingerprint["path"])
+        path = Path(fingerprint["path"])
+        evidence = fingerprint.get("resolution", {}).get("evidence", fingerprint.get("evidence", {}))
+        survey = evidence.get("workunit")
         try:
-            source = supplied.get(key) or inspect_source(Path(fingerprint["path"]))
-        except (OSError, RuntimeError) as error:
-            raise ValueError("Registered source is unavailable; keep original TIFFs at their recorded paths: "
-                             + fingerprint["path"]) from error
+            source = supplied.get(key)
+            if source is None:
+                if "resolution" in fingerprint or "evidence" in fingerprint:
+                    source = restore(inspect_source(path), fingerprint)
+                else:
+                    source = inspect_source(path, "reference" in fingerprint, modern=False)
+        except (OSError, RuntimeError, ValueError) as error:
+            problems.add(Origin(path), "Registered source is unavailable; keep original TIFFs at their "
+                         f"recorded paths. {error}", survey=survey)
+            continue
         if not same_source(source.fingerprint, fingerprint):
-            raise ValueError("A registered source changed. Include it in a new --update input after finishing "
-                             "the current job: " + fingerprint["path"])
+            problems.add(Origin(path), "A registered source changed. Include it in a new --update input "
+                         "after finishing the current job.", survey=survey)
+            continue
         result.append(Source(source.path, source.crs, tuple(fingerprint["bounds"]), fingerprint))
+    problems.check()
     return result
 
 
 def resolve_settings(args, previous=None, defer_zoom=False):
+    args.survey_version = previous.get("survey_version") if previous else RESOLUTION_VERSION
+    if args.survey_version not in (None, 0, 1, RESOLUTION_VERSION):
+        raise ValueError("This database uses a newer source interpretation format. Use its original converter.")
+    if previous and args.survey_version:
+        for key in ("explicit_vertical_crs", "explicit_height_units"):
+            setattr(args, key, previous.get(key, False) or (not args.resume and getattr(args, key)))
+    args.auto_source_crs = previous is None or previous.get("auto_source_crs", False)
     defaults = {"vertical_crs": DEFAULT_VERTICAL_CRS, "height_units": "meters", "title": args.output.stem,
                 "min_zoom": core.DEFAULT_MIN_ZOOM, "max_zoom": core.DEFAULT_MAX_ZOOM}
     if defer_zoom and not previous:
@@ -523,15 +574,32 @@ def prepare_update(args, previous, incoming):
 
 
 def runtime_matches(config):
-    if config["gdal_version"] != gdal.VersionInfo() or config["pyproj_version"] != pyproj_version:
-        raise ValueError("GDAL/pyproj runtime changed. Use the original environment or rebuild a separate database")
+    if (config["gdal_version"] != gdal.VersionInfo() or config["pyproj_version"] != pyproj_version
+            or config.get("proj_version", proj_version_str) != proj_version_str):
+        raise ValueError("GDAL/pyproj/PROJ runtime changed. Use the original environment or rebuild a separate database")
+
+
+def frozen_operations(previous, args):
+    """Reopen the exact operations picked when the job started."""
+    info = previous["operations"]
+    try:
+        grids = fingerprint_grids((grid["name"] for grid in previous["grids"]), args.grids_dir)
+    except (ValueError, OSError) as error:
+        raise ValueError(f"Frozen PROJ grid unavailable. Restore the original grid before resuming. {error}") from error
+    if not same(grids, previous["grids"]):
+        raise ValueError("Frozen PROJ grids changed. Restore the original grids before resuming.")
+    operations = {key: Transformer.from_pipeline(item["pipeline"]) for key, item in info.items()}
+    return operations, info, grids
 
 
 def make_config(sources, bbox, mode, args, previous=None):
     if previous:
         runtime_matches(previous)
-    operations, info = operations_for(sources, bbox, args)
-    grids = grid_fingerprints(operations, args.grids_dir)
+    if previous and args.resume and args.survey_version == RESOLUTION_VERSION:
+        operations, info, grids = frozen_operations(previous, args)
+    else:
+        operations, info = operations_for(sources, bbox, args)
+        grids = grid_fingerprints(operations, args.grids_dir)
     if previous:
         for crs, operation in previous["operations"].items():
             # A replaced raster can remove its former CRS entirely. Its whole
@@ -548,6 +616,14 @@ def make_config(sources, bbox, mode, args, previous=None):
               "title": args.title, "min_zoom": args.min_zoom, "max_zoom": args.max_zoom,
               "operations": info, "grids": grids, "edge_policy": "nearest value within outer half-pixel",
               "gdal_version": gdal.VersionInfo(), "pyproj_version": pyproj_version}
+    if args.auto_source_crs:
+        config["auto_source_crs"] = True
+    if getattr(args, "survey_version", None):
+        config.update(survey_version=args.survey_version,
+                      explicit_vertical_crs=args.explicit_vertical_crs,
+                      explicit_height_units=args.explicit_height_units)
+    if args.survey_version == RESOLUTION_VERSION:
+        config["proj_version"] = proj_version_str
     return config, operations
 
 
@@ -968,6 +1044,59 @@ def export_canopy(args, config, sources, operations):
     return canopy.export(args, config, sources, open_processors, saved_sources)
 
 
+def preflight_inputs(args, sources, problems=None, previous=None):
+    """Limit a new build to native footprints that can contribute to its crop.
+
+    Updates must retain moved replacements so the old coverage can be cleared.
+    A resume always bypasses input discovery and uses its frozen raster list.
+    """
+    if not args.update and args.bbox:
+        validate_bbox(args.bbox)
+        kept = [s for s in sources if intersection(s.bounds, args.bbox)]
+        if not kept:
+            if problems is not None:
+                problems.check()
+            raise ValueError("No source overlaps the requested area. Check --bbox order (west south east north) or add a tile that covers the crop.")
+        if len(kept) != len(sources):
+            print(f"Skipping {len(sources)-len(kept):,} inputs outside the padded crop.", flush=True)
+        sources = kept
+
+    if getattr(args, "survey_version", None):
+        interpretations = defaultdict(int)
+        for source in sources:
+            elevation = source.metadata.elevation
+            unit = min(core.HEIGHT_SCALES, key=lambda name: abs(
+                core.HEIGHT_SCALES[name] - elevation.meters_per_unit))
+            interpretations[elevation.vertical, unit] += 1
+        for (datum, unit), count in sorted(interpretations.items()):
+            print(f"Input heights: {count:,} file(s) in {unit}, {datum}.", flush=True)
+    assumptions = defaultdict(list)
+    for source in sources:
+        missing = source.metadata.elevation.assumptions
+        if missing:
+            assumptions[missing].append(source.name)
+    for missing, names in assumptions.items():
+        print(f"WARNING: Using defaults for {', '.join(missing)} in {len(names):,} file(s) "
+              f"including {names[0]}. Verify survey metadata before relying on these heights.", flush=True)
+
+    if previous and args.survey_version == RESOLUTION_VERSION:
+        check_update_resolutions(previous, sources, problems)
+    if sources:
+        # A fixed update retains its crop. Moved replacements are still passed
+        # to the update planner so it can clear their old coverage.
+        bbox = args.bbox
+        if not bbox and previous and bounds_mode(previous) == "fixed":
+            bbox = previous["bbox"]
+        if not bbox:
+            bbox = union_bounds([s.bounds for s in sources])
+        validate_bbox(bbox)
+        operations, _ = operations_for(sources, bbox, args, problems)
+        if args.survey_version and not (problems and problems.entries):
+            ground_check.report(sources, bbox, operations, args, DatasetCache(args.open_files),
+                                intersection, SourceIndex)
+    return sources
+
+
 def run(args):
     started = time.perf_counter()
     gdal.UseExceptions()
@@ -976,9 +1105,12 @@ def run(args):
     if args.output.exists() and not (args.resume or args.update):
         raise ValueError("Output exists. Use --update to add/replace sources, --resume for a paused job, "
                          "or choose a new filename")
-    if not args.plan:
-        reject_gvfs_output(args.output)
-        if args.output.exists():
+    reject_gvfs_output(args.output)
+    if args.output.exists():
+        if args.plan and args.sqlite_vfs == "unix-dotfile" and has_recovery_files(args.output):
+            raise ValueError("SQLite recovery is needed before planning. Repeat the resume or update without "
+                             "--plan and preserve the SQLite journal.")
+        if not args.plan:
             recover_output_if_needed(args.output, args.sqlite_vfs)
     snapshot = read_snapshot(args.output, args.sqlite_vfs) if args.output.exists() else None
     if snapshot is None and (args.resume or args.update):
@@ -995,8 +1127,7 @@ def run(args):
             raise ValueError("Split pairs need a separate rebuild. --update could leave the canopy out of sync.")
         if args.output.suffix.lower() != ".sqlite":
             raise ValueError("Split mode requires a .sqlite output filename.")
-        if not args.plan:
-            dest = canopy.companion(args.output, canopy.output_format(args, {}))
+        for dest in canopy.destinations(args, {}).values():
             if dest.exists() or dest.is_symlink():
                 raise ValueError(f"Companion already exists: {dest}. Choose a new SQLite filename.")
     if args.resume:
@@ -1027,15 +1158,19 @@ def run(args):
         if args.bbox and not same(args.bbox, previous["bbox"]):
             raise ValueError("Bounding box changed; resume refused")
         sources = saved_sources(previous["sources"])
-        if args.plan:
-            print("Already complete; plan only, no output changes.")
-            return {"state": "plan", "total": 0, "sources": len(sources)}
         if split:
             cfg, ops = make_config(sources, previous["bbox"], previous["bounds_mode"], args, previous)
             if not same(cfg["grids"], previous["grids"]):
                 raise ValueError("Frozen PROJ grids changed")
-            markers = export_canopy(args, previous, sources, ops)
-            return {"state": "complete", "markers": markers, "written": snapshot["state"]["written"]}
+            if args.plan:
+                canopy.preflight_export(args, previous)
+                print("Terrain is complete. Canopy inputs and requested destinations checked.", flush=True)
+            else:
+                markers = export_canopy(args, previous, sources, ops)
+                return {"state": "complete", "markers": markers, "written": snapshot["state"]["written"]}
+        if args.plan:
+            print("Plan only: no output database was created or modified.")
+            return {"state": "plan", "total": 0, "sources": len(sources)}
         # This is a no-op; --update is required to admit extra files or replacements.
         print("This saved conversion is already complete. Use --update to admit new/changed TIFFs.")
         return {"state": "complete", "completed": snapshot["state"]["total"],
@@ -1043,7 +1178,8 @@ def run(args):
     else:
         resolve_settings(args, previous, defer_zoom=True)
         existing_dem = bool(previous) and any("cloud" not in s for s in previous["sources"])
-        incoming = catalog(source_prep.prepare(args, input_paths, existing_dem=existing_dem))
+        incoming = source_prep.prepare_sources(args, input_paths, existing_dem=existing_dem,
+                                              preflight=partial(preflight_inputs, args, previous=previous))
         if len({source_key(s.fingerprint) for s in incoming}) != len(incoming):
             raise ValueError("Duplicate versions of the same cloud in input")
         modes = {s.fingerprint["cloud_mode"] for s in incoming if "cloud" in s.fingerprint}
@@ -1061,7 +1197,7 @@ def run(args):
             validate_bbox(bbox)
             sources = [s for s in incoming if intersection(s.bounds, bbox)]
             if not sources:
-                raise ValueError("No source overlaps the requested area")
+                raise ValueError("No source overlaps the requested area. Check --bbox order (west south east north) or add a tile that covers the crop.")
             if args.cloud == "split":
                 split = canopy.plan(sources, args)
             choose_zoom(args, sources, bbox)
@@ -1078,16 +1214,22 @@ def run(args):
     if resuming or args.update:
         print(f"Keeping saved max zoom {args.max_zoom}.", flush=True)
     print("Source coordinate systems:", dict(crs_counts), flush=True)
-    print(f"Input heights: {args.vertical_crs}, {args.height_units}; output: WGS84 HAE in meters", flush=True)
+    if args.survey_version:
+        print("Input heights resolved per file. Output: WGS84 HAE in meters.", flush=True)
+    elif args.auto_source_crs:
+        print(f"Input heights use file metadata when present. Fallback: {args.vertical_crs}, {args.height_units}. "
+              "Output: WGS84 HAE in meters.", flush=True)
+    else:
+        print(f"Input heights: {args.vertical_crs}, {args.height_units}; output: WGS84 HAE in meters", flush=True)
     print("Bounds (west south east north):", *[round(v, 7) for v in bbox], flush=True)
     print(f"Registered sources: {len(sources):,}; new: {added:,}; replaced: {replaced:,}", flush=True)
     print("Affected candidate tiles by zoom:", counts, flush=True)
     print(f"Affected candidate tiles: {total:,}; full collection candidate tiles: {target_total:,}", flush=True)
-    if args.plan:
-        print("Plan only: no output database was created or modified.")
-        return {"state": "plan", "total": total, "target_total": target_total, "sources": len(sources),
-                "added_sources": added, "replaced_sources": replaced, "crs_counts": dict(crs_counts)}
     if total == 0:
+        if args.plan:
+            print("Plan only: no affected tiles. Output database unchanged.", flush=True)
+            return {"state": "plan", "total": total, "target_total": target_total, "sources": len(sources),
+                    "added_sources": added, "replaced_sources": replaced, "crs_counts": dict(crs_counts)}
         print("No new/changed source or newly exposed terrain; database unchanged.")
         return {"state": "unchanged", "total": 0, "written": snapshot["state"]["written"],
                 "added_sources": 0, "replaced_sources": 0}
@@ -1103,7 +1245,14 @@ def run(args):
         expected = digest({"config": config, "regions": regions, "request": request, "mode": pending["mode"]})
         if pending["digest"] != expected:
             raise ValueError("Conversion configuration changed; resume refused")
-    check_output_folder(args.output.parent, process_lock=False, vfs=args.sqlite_vfs)
+        if split:
+            canopy.preflight_export(args, config)
+    if total:
+        check_output_folder(args.output.parent, process_lock=False, vfs=args.sqlite_vfs)
+    if args.plan:
+        print("Plan only: no output database was created or modified.")
+        return {"state": "plan", "total": total, "target_total": target_total, "sources": len(sources),
+                "added_sources": added, "replaced_sources": replaced, "crs_counts": dict(crs_counts)}
     db, job = open_work(args, snapshot, config, regions, request, total, target_total, resuming)
     result = process_job(args, db, job, config, sources, operations, regions, started)
     if split and result["state"] == "complete":
@@ -1118,18 +1267,18 @@ def max_zoom_option(value):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__, epilog=(
-        "New databases default to NAVD88 meters, zooms 8-16 for rasters and automatic max zoom for clouds. "
-        "Verify the source height datum; other datasets may require --vertical-crs. "
-        "Resume/update inherits the saved numerical settings. See README.md for every option."))
+        "New databases use verified elevation units and height references per file. "
+        "Zooms default to 8-16 for rasters and automatic max zoom for clouds. "
+        "Resume/update inherits the saved numerical settings. See docs/USAGE.md for every option."))
     p.add_argument("--version", action="version", version="ATAK Lidar Converter " + VERSION)
     p.add_argument("input", type=Path, help="Raster or cloud, folder, or .txt list of paths/USGS HTTPS URLs")
     p.add_argument("output", type=Path, help="Terrain .sqlite on a local disk or normal CIFS mount")
     p.add_argument("--bbox", type=float, nargs=4, metavar=("WEST", "SOUTH", "EAST", "NORTH"),
                    help="Optional crop; updates may expand but cannot shrink the stored bounds")
     p.add_argument("--vertical-crs", choices=["EPSG:5703", "EPSG:5773", "HAE"],
-                   help="INPUT height datum: NAVD88 (EPSG:5703, new default), EGM96 (EPSG:5773), or source-ellipsoid HAE; inherited on resume/update")
+                   help="Verified missing height reference: NAVD88, EGM96, or source-ellipsoid HAE")
     p.add_argument("--height-units", choices=core.HEIGHT_SCALES, default=None,
-                   help="INPUT elevation units (new default: meters); inherited on resume/update")
+                   help="Verified elevation units for inputs with missing units")
     p.add_argument("--title", default=None, help="ATAK terrain label (new default: output filename without extension)")
     p.add_argument("--min-zoom", type=int, default=None, help="Lowest stored zoom (new default: 8)")
     p.add_argument("--max-zoom", type=max_zoom_option, metavar="auto|N", default=None,
@@ -1141,8 +1290,8 @@ def parse_args(argv=None):
     p.add_argument("--infer-roofs", action="store_true",
                    help="Split: infer roofs from connected planar class 1 returns before vegetation selection")
     p.add_argument("--canopy-radius", type=float, help="Split pyramid center-to-vertex distance in meters (default 0.54)")
-    p.add_argument("--canopy-format", choices=["3tz", "obj"],
-                   help="Split vegetation output: 3tz (default) or one georeferenced OBJ model ZIP for TAKX")
+    p.add_argument("--canopy-format", choices=["3tz", "obj", "both"],
+                   help="Split vegetation output: 3tz (default), georeferenced obj ZIP for TAKX, or both in one pass")
     p.add_argument("--canopy-max-height", type=float,
                    help="Maximum inferred height above local bare earth in meters (default unlimited)")
     p.add_argument("--canopy-limit", type=int, default=0, help="Abort companion export above this marker count (0 unlimited)")
@@ -1152,6 +1301,10 @@ def parse_args(argv=None):
     p.add_argument("--resolution", type=float, default=0.5, help="Cloud grid cell size in meters (default: 0.5)")
     p.add_argument("--window-size", type=int, default=None, help="PDAL fallback cells (default 3, split roofs 1, 0 disables)")
     p.add_argument("--pdal", default="pdal", help="PDAL executable, needed only for LAS/LAZ")
+    p.add_argument("--source-urls", type=Path, metavar="LIST",
+                   help="Match a USGS URL list to existing local filenames without downloading tiles")
+    p.add_argument("--metadata", choices=("auto", "offline", "refresh"), default="auto",
+                   help="Survey catalog and XML lookup (default auto). Offline uses saved and bundled data.")
     p.add_argument("--cache-dir", type=Path, help="Persistent sources (default: .dem2tak beside output)")
     p.add_argument("--download-start-interval", type=float, default=5, metavar="SECONDS",
                    help="Minimum seconds between file request starts, including retries (default 5; 0 disables spacing)")
@@ -1160,7 +1313,7 @@ def parse_args(argv=None):
     p.add_argument("--recursive", action="store_true")
     p.add_argument("--update", action="store_true", help="Admit new/replaced TIFFs; rebuild affected tiles only")
     p.add_argument("--resume", action="store_true", help="Resume the frozen job; takes priority over --update and defers extra files")
-    p.add_argument("--plan", action="store_true", help="Prepare/cache input files and count tiles without modifying SQLite")
+    p.add_argument("--plan", action="store_true", help="Prepare inputs, check transformations and count affected tiles without modifying SQLite")
     p.add_argument("--commit-every", type=int, default=DEFAULT_COMMIT_EVERY,
                    help="Checkpoint after this many candidate tiles (default: 250)")
     p.add_argument("--checkpoint-seconds", type=float, default=30,
@@ -1207,6 +1360,7 @@ def parse_args(argv=None):
     if args.despike is not None and (not math.isfinite(args.despike) or args.despike <= 0):
         p.error("despike must be a finite positive threshold in meters")
     args.explicit_height_units = args.height_units is not None
+    args.explicit_vertical_crs = args.vertical_crs is not None
     if not math.isfinite(args.resolution) or args.resolution <= 0 or not 0 <= args.window_size <= 16:
         p.error("resolution must be finite and positive, window-size must be 0 to 16")
     if not math.isfinite(args.download_start_interval) or args.download_start_interval < 0:
@@ -1251,7 +1405,8 @@ def main():
         return 130
     except core.GridsDownloaded:
         if args._grids_reloaded:
-            print("ERROR: Required transformation grids remain unavailable after reloading", file=sys.stderr)
+            print("ERROR: Additional transformation grids were installed. Repeat the same command "
+                  "to check them in a fresh process. Keep the same --grids-dir.", file=sys.stderr)
             return 1
         print("Grid preflight complete. Restarting with a fresh PROJ context.", flush=True)
         os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--_grids-reloaded"])

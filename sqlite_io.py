@@ -24,14 +24,37 @@ def connect_database(path, *, readonly=False, vfs="default", timeout=5):
     return sqlite3.connect(uri, uri=True, timeout=timeout)
 
 
-def recover_output_if_needed(path, vfs="default"):
-    """Allow SQLite to recover an interrupted transaction before an RO snapshot.
-
-    This does not remove lock directories or journals. SQLite itself decides
-    whether recovery is required while using the selected locking protocol.
-    Call only for an authorized update/resume, never for a read-only plan.
-    """
+def has_recovery_files(path):
     path = Path(path).resolve()
-    if any(Path(str(path) + suffix).exists() for suffix in ("-journal", "-wal")):
+    return any(Path(str(path) + suffix).exists() for suffix in ("-journal", "-wal"))
+
+
+def recover_output_if_needed(path, vfs="default"):
+    """Run SQLite recovery before opening the saved job read-only."""
+    path = Path(path).resolve()
+    if not has_recovery_files(path):
+        return
+    query = "SELECT name FROM sqlite_master LIMIT 1"
+    if vfs != "unix-dotfile":
         with closing(connect_database(path, vfs=vfs)) as db:
-            db.execute("SELECT name FROM sqlite_master LIMIT 1").fetchall()
+            db.execute(query).fetchall()
+        return
+
+    lock = Path(str(path) + ".lock")
+    try:
+        lock.mkdir()
+    except FileExistsError:
+        raise ValueError(f"Cannot recover {path} while {lock} exists. Confirm all connections are closed "
+                         "before removing a stale lock. Preserve the SQLite journal.") from None
+    try:
+        # The dotfile VFS can report its own read lock as a reserved lock,
+        # which prevents the pager from replaying a hot rollback journal.
+        # Hold the dotfile lock ourselves throughout native SQLite recovery.
+        # Other converters cannot open the database using either mode here.
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw&vfs=unix", uri=True, timeout=5)) as db:
+            db.execute(query).fetchall()
+    except sqlite3.Error as error:
+        raise ValueError(f"SQLite could not recover {path} on this filesystem. Keep the database and its "
+                         f"journal together and resume from a local disk. {error}") from error
+    finally:
+        lock.rmdir()

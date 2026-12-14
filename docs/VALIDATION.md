@@ -1,5 +1,21 @@
 # Validation and reported results
 
+## 1.7.0-rc3
+
+The test suite covers metadata detection, mixed units, scaled and masked rasters, downloads, missing grids, resume, updates, split exports and SQLite recovery.
+
+| Check | Result |
+| --- | --- |
+| Dual vegetation export | Verified one selection pass and shared mesh generation. Checked both archives across the mesh batch boundary and compared decoded marker centers within 0.1 mm per axis. This tests encoding consistency and says nothing about survey accuracy. |
+| Recovery | Simulated an OBJ size failure and a 3TZ index failure. The other output remained readable. Resume regenerated only the missing format. |
+| RC2 compatibility | Used a synthetic LAZ with 4,600 labeled returns. RC3 added each missing format to an RC2 job without changing the original archive or terrain. |
+| Alpha 6 cache | Replayed a real Oregon LAZ and TIFF through the Alpha 6 downloader using local HTTP response fixtures. A new build in another directory and a resumed Alpha 6 job both finished with network requests blocked. Download hashes and modification times stayed unchanged. |
+| Nine USGS OPR examples | All nine plans agreed with the builds. Sample heights matched the reference values within 1 cm. A mixed build from the nine 32 × 32 extracts produced 12 terrain tiles. |
+| Lidar headers | Four public headers and two synthetic cases resolved. The Idaho and Washington examples lacked reliable projection information and stopped during both planning and conversion. |
+| OPR update | Preserved all 12 original terrain payloads. The resulting 62 tiles matched a fresh build. |
+
+[Release validation data](../release_validation.json) records the environment and representative heights. These are software regression checks. Device imports of this candidate remain unverified.
+
 ## 1.6.0-rc4
 
 All 116 tests passed on Linux with PDAL, laspy 2.7.0, lazrs 0.8.2, SciPy and the NOAA grid fixtures. Split tests cover labeled points, unclassified inference, block halos, empty roofs, withheld points, mesh indices, texture, archive offsets, terrain pause/resume, marker-limit recovery and output collision protection.
@@ -35,7 +51,7 @@ The unclassified high returns form lines consistent with suspended wires. The pr
 
 ## 1.6.0-rc1
 
-Based on DEM-2-TAK main at `38538f62e59fb3c6b2f3fd31d9ebaa93810f4da9`. All 104 tests passed on Linux with Python 3.13.5, GDAL 3.10.3, NumPy 2.2.4, pyproj 3.7.1 and PDAL 2.10.2, including the full NOAA grid fixtures. The historical `release_validation.json` describes 1.5.0. The Knoxville surface sample was subsequently imported successfully on a phone.
+Based on DEM-2-TAK main at `38538f62e59fb3c6b2f3fd31d9ebaa93810f4da9`. All 104 tests passed on Linux with Python 3.13.5, GDAL 3.10.3, NumPy 2.2.4, pyproj 3.7.1 and PDAL 2.10.2, including the full NOAA grid fixtures. The [historical validation record](validation_v1.5.0.json) describes 1.5.0. The Knoxville surface sample was subsequently imported successfully on a phone.
 
 ### Downtown Knoxville
 
@@ -92,8 +108,8 @@ mixed CRSs, serial/parallel equality, update/resume and locking/recovery.
 V1.5.0 adds coverage for new defaults and preservation of explicitly saved
 legacy settings, public CLI/documentation consistency, and stable filenames.
 The current test command and grid-fixture setup are in
-[DEVELOPMENT.md](DEVELOPMENT.md). `release_validation.json` records the checks
-actually run for the prepared archive. The GitHub Actions workflow is provided
+[DEVELOPMENT.md](DEVELOPMENT.md). The [1.5.0 validation record](validation_v1.5.0.json)
+covers the checks for that archive. The GitHub Actions workflow is provided
 for Ubuntu 22.04 and 24.04; it will run on GitHub once the repository is
 published. Configuration of that workflow is not a claim that hosted CI has
 already run.

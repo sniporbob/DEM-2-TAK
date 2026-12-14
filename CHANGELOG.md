@@ -1,7 +1,54 @@
 # Changelog
 
-## 1.7.0
+## 1.7.0-rc3
 
+- Add `--cloud split --canopy-format both` for one terrain SQLite, an ATAK 3TZ and a georeferenced TAKX OBJ ZIP. Parallel workers share point selection and mesh generation.
+- Check both output paths during planning. Keep successful archives if the other writer fails. Use `--resume --canopy-format both` to add missing formats to existing split jobs.
+
+## 1.7.0-rc2
+
+- Simplify the build and import instructions and document reuse of Alpha 6 downloads.
+- Replace two location-specific lidar examples with synthetic regression cases. Keep the complete national survey catalog for offline lookup.
+- Test the original download cache layout against both LAZ and TIFF URLs. Conversion and download behavior are unchanged from RC1.
+
+## 1.7.0-rc1
+
+- Explain how to recover from missing placement, uncertain heights, conflicting metadata, invalid downloads and missing grids. Include the original public source and list line where available.
+- Stage transformation grid downloads separately so concurrent jobs can complete independently.
+- Verify the release with real USGS OPR and lidar inputs, numeric output checks, cold and warm caches, older saved jobs and offline replay.
+
+## 1.7.0-alpha10
+
+- Save one versioned interpretation per input for terrain, roof inference and canopy. Retain source evidence, the effective height reference and pixel encoding.
+- Check split manifests and roof indexes before reuse. Keep older caches available for their original jobs.
+- Resume new jobs with their saved PROJ pipelines and original grid checksums. Correct changed height interpretations by building to a separate SQLite.
+- Recover a crashed `unix-dotfile` writer through SQLite before reopening the saved job.
+
+## 1.7.0-alpha9
+
+- Report source, grid and transformation problems together with survey names and input list positions. Check individual contributing footprints before recommending separate builds.
+- Share output, tile-limit, frozen-job and companion validation between planning and conversion.
+- Compare bounded class 2 samples with verified overlapping USGS ground DEMs if a cloud needed help resolving its heights. Report consistent differences in WGS84 HAE.
+- Explain when a split crop will produce ground terrain only because no lidar overlaps it.
+
+## 1.7.0-alpha8
+
+- Resolve LAS/LAZ and GeoTIFF height information per file. Check compatible header alternatives, older vertical tags, projection sidecars, pixel placement, scale, offset and NoData.
+- Use verified USGS work-unit and survey XML information to fill gaps. Include a compressed catalog for offline builds. Pair uGet downloads with the original list using `--source-urls`.
+- Stop before generation on unverified or contradictory heights. New builds no longer assume all unlabeled surveys use NAVD88 meters.
+- Freeze the interpretation across terrain, canopy and resume. Keep previous jobs on their original numerical settings. Use a new output filename to correct old results.
+
+## 1.7.0-alpha7
+
+- Separate discovery, downloading, header inspection, conversion checks and rasterization. Share one cloud description between split-mode passes.
+- Recheck height assumptions on cache hits and warn when defaults fill missing elevation tags.
+- Skip nonintersecting cloud rasters on new cropped jobs. Preserve moved-source handling for updates and the original snapshots for resumes.
+- Check coordinate operations during planning for affected tiles. A plan may need `--download-grids`.
+- Add offline metadata examples from nine USGS DEMs and eight lidar headers. The current rules still have known gaps for untagged and unconventional height references.
+
+## Earlier 1.7.0 development builds
+
+- Detect tagged vertical references and elevation units per source. Resolve legacy HARN LAS headers with a verified EPSG match, and identify the source file when a transformation fails.
 - Add `--canopy-format obj` to export the full vegetation model as one georeferenced ZIP for TAKX. Existing split jobs can export OBJ on resume.
 - Add opt-in split-mode roof inference from connected planar class 1 returns. Route inferred roof returns into the SQLite and exclude them from the vegetation 3TZ.
 - Prefer lidar elevations in all modes. Mixed folders and lists use TIFFs to fill lidar gaps. In split mode, class 6 roofs overlay class 2 lidar ground, and canopy inference uses the same ground priority as the terrain. To apply the change to an older split pair, build to a new output filename.

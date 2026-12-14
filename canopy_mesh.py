@@ -5,6 +5,7 @@ See docs/BUILDING_CONVERTER_LICENSE.txt.
 """
 
 from concurrent.futures import CancelledError
+from contextlib import ExitStack
 import hashlib
 import itertools
 import json
@@ -81,7 +82,10 @@ def geometry(points, radius):
 def model(points, radius):
     if not 0 < len(points) <= LIMIT or not np.isfinite(points).all():
         raise ValueError("Invalid canopy mesh size or coordinates")
-    center, arrays = geometry(points, radius)
+    return encode_model(points, radius, *geometry(points, radius))
+
+
+def encode_model(points, radius, center, arrays):
     views, accessors = [], []
     offset = 0
     for i, arr in enumerate(arrays):
@@ -193,39 +197,44 @@ def check_limit(count, limit):
         raise ValueError("Canopy exceeds --canopy-limit. Raise it on --resume or rebuild a smaller crop.")
 
 
+class TileWriter:
+    """Stream b3dm payloads, retaining only the tile directory and spatial index."""
+
+    def __init__(self, stack, path):
+        self.archive = stack.enter_context(zipfile.ZipFile(path, "x", compression=zipfile.ZIP_STORED, allowZip64=True))
+        self.leaves, self.entries = [], []
+
+    def _add(self, name, payload):
+        self.archive.writestr(zipfile.ZipInfo(name), payload)
+        digest = hashlib.md5(name.encode(), usedforsecurity=False).digest()
+        self.entries.append((digest, self.archive.getinfo(name).header_offset))
+
+    def write(self, payload):
+        blob, region = payload
+        name = f"models/{len(self.leaves)}.b3dm"
+        self._add(name, blob)
+        self.leaves.append(dict(boundingVolume=dict(region=region), geometricError=0, content=dict(uri=name)))
+
+    def finish(self, signature, count):
+        root = tree(self.leaves)
+        self._add("tileset.json", encode_json(dict(
+            asset={"version": "1.0"}, root=root, geometricError=root["geometricError"],
+            extras=dict(dem2tak=signature, markers=count),
+        )))
+        self.entries.sort(key=lambda pair: struct.unpack("<QQ", pair[0]))
+        index = b"".join(h + struct.pack("<Q", offset) for h, offset in self.entries)
+        self.archive.writestr(zipfile.ZipInfo("@3dtilesIndex1@"), index)
+
+
 def write_archive(path, blocks, signature, limit):
-    leaves, entries = [], []
     count = 0
-    with zipfile.ZipFile(path, "x", compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
-
-        def add(name, payload):
-            archive.writestr(zipfile.ZipInfo(name), payload)
-            digest = hashlib.md5(name.encode(), usedforsecurity=False).digest()
-            entries.append((digest, archive.getinfo(name).header_offset))
-
+    with ExitStack() as stack:
+        writer = TileWriter(stack, path)
         for markers, payloads in blocks:
             count += markers
             check_limit(count, limit)
-            for blob, region in payloads:
-                name = f"models/{len(leaves)}.b3dm"
-                add(name, blob)
-                leaves.append(
-                    dict(boundingVolume=dict(region=region), geometricError=0, content=dict(uri=name))
-                )
+            for payload in payloads:
+                writer.write(payload)
         if count:
-            root = tree(leaves)
-            add(
-                "tileset.json",
-                encode_json(
-                    dict(
-                        asset={"version": "1.0"},
-                        root=root,
-                        geometricError=root["geometricError"],
-                        extras=dict(dem2tak=signature, markers=count),
-                    )
-                ),
-            )
-            entries.sort(key=lambda pair: struct.unpack("<QQ", pair[0]))
-            index = b"".join(h + struct.pack("<Q", offset) for h, offset in entries)
-            archive.writestr(zipfile.ZipInfo("@3dtilesIndex1@"), index)
+            writer.finish(signature, count)
     return count

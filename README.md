@@ -1,36 +1,22 @@
 # DEM-2-TAK
 
-Build offline elevation layers for ATAK from USGS elevation GeoTIFFs or LAS/LAZ point clouds. The converter runs on the computer. Import the finished files onto the phone.
+Build offline terrain for ATAK or TAKX from elevation GeoTIFFs or LAS/LAZ lidar. Run the converter on your computer, then import the finished files.
 
-<img src=Readme_Images/DTEDL2vs1mDEM.png>
+![DTED Level 2 and 1-meter DEM terrain comparison](Readme_Images/DTEDL2vs1mDEM.png)
 
-Trees point clouds can be generated using `split` mode from lidar data:
+## 1. Choose your output
 
-<img src=Readme_Images/LidarGroundBuildingTrees.png>
-
-## KNOWN ISSUES
-
-There is a bug with a certain version of ATAK 5.7. If ATAK crashes during terrain import, upgrade to a more recent 5.7 build, or use a newer version of ATAK.
-
-## New
-
-In V1.7.0 Alpha 6 - Same as Alpha 5 but all vegetation obj tetrahedrons are placed in the same zip for less aggravation when importing.
-
-## 1. Choose what to build
-
-| What you want in ATAK | Use | Files to import |
+| What you want | Input | What to import |
 | --- | --- | --- |
-| Bare-earth terrain (used for <a href=https://github.com/sniporbob/TAK-Building-Converter>TAK-Building-Converter</a> | [Ground elevation](#ground-elevation) from a 1-meter DEM or ground-classified LAS/LAZ | SQLite |
-| Terrain with roofs and tree canopy baked into elevation | [Surface elevation](#surface-elevation) from LAS/LAZ | SQLite |
-| Ground and roofs with vegetation you can turn on or off separately | [Terrain and separate vegetation](#terrain-and-separate-vegetation) from LAS/LAZ, optionally with a bare-earth DEM | SQLite and, if generated, 3TZ or georeferenced OBJ |
+| Bare ground | A bare-earth DEM, or lidar with ground classifications | SQLite |
+| Ground, roofs and treetops in one elevation layer | Lidar in surface mode | SQLite |
+| Ground and roofs with a separate vegetation layer | Lidar in split mode | SQLite plus 3TZ for ATAK, an OBJ ZIP for TAKX, or both if vegetation is found |
 
-Terrain imports have worked on ATAK 5.6.0. If terrain import crashes on an affected ATAK 5.7 build, try a later ATAK build.
+With lidar, you can include bare-earth DEMs in the same folder or list in **any mode**. Lidar takes priority wherever it supplies elevations. DEMs fill gaps. For use with [TAK-Building-Converter](https://github.com/sniporbob/TAK-Building-Converter), choose bare ground.
 
-## 2. Set up the converter
+## 2. Install on Ubuntu
 
-From the project folder, run `python3 tools/check_environment.py`. If it passes, use that interpreter throughout. The examples use `python3`.
-
-For a new **Ubuntu 22.04** system Python setup, install the system packages and the required pyproj wheel.
+Run these commands from the project folder on **Ubuntu 22.04**. For **Ubuntu 24.04** or an externally managed Python installation, follow the [virtual environment setup](docs/USAGE.md#virtual-environment-setup) instead.
 
 ```bash
 sudo apt update
@@ -39,101 +25,86 @@ python3 -m pip install --user --only-binary=:all: -r requirements.txt
 python3 tools/check_environment.py
 ```
 
-On Ubuntu 24.04, or if your Python reports an externally managed environment, see the [virtual environment setup](docs/USAGE.md#virtual-environment-setup).
-
-**To process LAS/LAZ**, install PDAL.
+**For lidar**, also install PDAL.
 
 ```bash
-sudo apt install curl bzip2
+sudo apt install curl tar bzip2
 bash tools/install_pdal.sh
 ```
 
-The installer prints the PDAL version. Existing installations can also be selected with `--pdal /path/to/pdal`.
-
-**To generate split mode terrain**, add the vegetation dependencies.
+**For split mode**, add the vegetation dependencies.
 
 ```bash
 sudo apt install python3-scipy
 python3 -m pip install --user --only-binary=:all: -r requirements-split.txt
 ```
 
-Inside an active virtual environment, omit `--user` from the pip command.
+## 3. Choose your input
 
-## 3. Get your data
+In the [USGS National Map Downloader](https://apps.nationalmap.gov/downloader/), select **1-meter DEM** for bare ground or **Lidar Point Cloud (LPC)** for lidar. Start with a few tiles. Save the list of direct download URLs.
 
-In the [USGS National Map Downloader](https://apps.nationalmap.gov/downloader/), select **1-meter DEM** for GeoTIFFs or **Lidar Point Cloud (LPC)** for LAS/LAZ. Choose a small area for your first build.
+- **Let the converter download the tiles.** Use `urls.txt` as the input, with one USGS HTTPS URL per line.
+- **Already downloaded them with uGet or another tool?** Replace `urls.txt` in the commands below with your folder, such as `./tiles`. Keep the original filenames and add `--source-urls urls.txt` for survey lookup. This reads local tiles only. Add `--recursive` for subfolders.
+- **Reusing an older download cache?** Use the same URLs and point `--cache-dir` at the old cache folder. See [reuse existing downloads](docs/USAGE.md#reuse-existing-downloads).
 
-- **Download through DEM-2-TAK.** Pass a `.txt` file with one direct USGS download URL per line. The converter downloads and caches the files. Use `--cache-dir /folder/for/downloads` if they should be stored separately from the generated files.
-- **Use files you already downloaded.** Pass a folder, a single file, or a `.txt` list of local paths. Relative paths in a list resolve from that list’s folder. Use `--recursive` to include subfolders.
-- **Combine LAS/LAZ and a DEM.** In split mode, a folder can contain both. For ground or surface mode with a DEM fallback, list both types in one `.txt` file. The list can mix local paths and supported URLs.
+A single file or a text list of local paths also works. If the converter cannot verify heights, [check the source metadata](docs/USAGE.md#troubleshooting). Avoid guessing units.
 
-## 4. Run the route you chose
+## 4. Run one command
 
-Run from the project folder. Substitute your folder or URL list for the example input. These commands assume the source elevations use NAVD88 and meters. For other data, see [height settings](docs/USAGE.md#height-settings).
+Use a new output filename. Add `--plan` to check the inputs and estimate the tile count first. Planning can download files and prepare lidar rasters. Remove `--plan` to build.
 
-To check coverage and tile counts first, add `--plan` to your command. A plan can download files and prepare cloud rasters. Run again without `--plan` to build the output.
+### Bare ground
 
-**To speed up processing**, append `--workers 7` to the below commands. Substitute 7 with a number close to the number of CPU threads on your computer. 7 is a good number for a quad core with hyperthreading (8 threads total).
-
-### Ground elevation
-
-For a downloaded USGS bare-earth DEM, point the converter at the TIFF folder or use its URL list.
+For a bare-earth DEM, use your GeoTIFF folder or replace `./DEMs` with the URL list.
 
 ```bash
 python3 dem_to_atak.py ./DEMs Ground.sqlite --download-grids
-or
-python3 dem_to_atak.py geotiff_url_list.txt Ground.sqlite --download-grids
 ```
 
-If your input is a point cloud, select the ground-classified returns with `--cloud ground`.
+For lidar, select ground-classified points. This example uses a USGS list.
 
 ```bash
-python3 dem_to_atak.py ./LAZ Ground_from_cloud.sqlite --cloud ground --download-grids
-or
-python3 dem_to_atak.py lidar_url_list.txt Ground_from_cloud.sqlite --cloud ground --download-grids
+python3 dem_to_atak.py urls.txt Ground.sqlite --cloud ground --download-grids
 ```
 
-Import the resulting SQLite.
+### Surface
 
-### Surface elevation
-
-Use a LAS/LAZ folder or a URL list. Roof and canopy heights become part of ATAK’s terrain elevation readings.
+Surface mode is the default for lidar. Roofs, trees and even wires can affect elevation readings.
 
 ```bash
-python3 dem_to_atak.py ./LAZ Surface.sqlite --cloud surface --download-grids
-or
-python3 dem_to_atak.py lidar_url_list.txt Surface.sqlite --cloud surface --download-grids
+python3 dem_to_atak.py urls.txt Surface.sqlite --cloud surface --download-grids
 ```
-
-Import `Surface.sqlite`. If wires or narrow spikes dominate the result, see [surface cleanup](docs/USAGE.md#surface-cleanup).
 
 ### Terrain and separate vegetation
 
-Put matching LAS/LAZ and bare-earth TIFFs in one folder or combine their URLs in one list. With LAS/LAZ alone, split mode uses ground-classified returns for the base. Split mode uses class 6 building labels by default. Add `--infer-roofs` to try recovering coherent roof planes from unclassified returns. Vegetation can come from source labels or an estimate, depending on the data.
+Split mode uses building classifications for roofs. If buildings are missing, try `--infer-roofs` on a small area. Include a bare-earth DEM if the lidar lacks ground classifications.
+
+![Split terrain with a separate green vegetation layer](Readme_Images/LidarGroundBuildingTrees.png)
+
+For **ATAK**, use the default 3TZ format.
 
 ```bash
-python3 dem_to_atak.py ./project-data Terrain_and_roofs.sqlite --cloud split --download-grids
-or
-python3 dem_to_atak.py lidar_and_geotiff_urls.txt Terrain_and_roofs.sqlite --cloud split --download-grids
+python3 dem_to_atak.py urls.txt Terrain.sqlite --cloud split --download-grids
 ```
 
-For ATAK, import `Terrain_and_roofs.sqlite` and its companion `Terrain_and_roofs.3tz` if generated. For TAKX, add `--canopy-format obj` and use **3D Model Import** on `Terrain_and_roofs_vegetation_obj.zip`. Keep the ZIP intact for map placement. You can [export OBJ from an existing split job](docs/USAGE.md#obj-vegetation-for-takx) without rebuilding terrain.
+For **TAKX only**, add `--canopy-format obj`. For **both apps**, generate both vegetation files in one pass.
 
-Large areas can produce large overlays. Use `--bbox WEST SOUTH EAST NORTH` to crop in longitude and latitude degrees, and `--canopy-limit` to cap the number of vegetation markers. See the [small split-mode example](docs/USAGE.md#split-mode).
+```bash
+python3 dem_to_atak.py urls.txt Terrain.sqlite --cloud split --canopy-format both --download-grids
+```
 
-`--workers` controls parallel processing for both terrain and vegetation. See [split-mode storage](docs/USAGE.md#split-mode) for temporary disk requirements.
+Use `--bbox WEST SOUTH EAST NORTH` in decimal degrees to limit the output. The converter still downloads whole source files. See the [small split example](docs/USAGE.md#split-mode) or [add a missing format to an existing split build](docs/USAGE.md#both-vegetation-formats).
 
-## 5. Import the finished files
+## 5. Import and check
 
-Copy the finished SQLite to the phone and import it in ATAK. For split mode, import the companion 3TZ as well. Turn off overlapping terrain layers when checking the new layer. Tilt the map to inspect the relief and any vegetation overlay.
+Import the finished `.sqlite` as terrain. For split mode, also import `Terrain.3tz` in ATAK or open `Terrain_vegetation_obj.zip` with **3D Model Import** in TAKX. Leave the ZIP intact. If you choose **Use in place**, keep the files at their imported locations.
 
-It is recommended to use the files in place during import. This prevents extra copies of large files. If you choose **Use in place**, keep the files at their imported locations. Moving or deleting them removes them from ATAK. The finished files work offline.
+Check a known location with the new layer enabled. If an older ATAK 5.7 build crashes during import, try a later build.
 
-## Continue a job or get help
+## Continue a job
 
-- **Interrupted build.** Repeat the original command with `--resume` once the output SQLite exists. If the job stopped before creating it, repeat the original command. Keep the source files and cache in place.
-- **Add coverage.** Ordinary ground and surface databases support `--update`. Split layers are rebuilt as a pair when coverage changes. See [resume and update](docs/USAGE.md#resume-and-update).
-- **HTTP 429.** The downloader pauses new requests and retries automatically. See [downloads and cache](docs/USAGE.md#downloads-and-cache).
-- **NAS or database locking.** See [CIFS setup and recovery](docs/CIFS.md).
+- **Interrupted conversion** — Repeat the command with `--resume` if the SQLite exists. Otherwise, repeat it unchanged. Keep the inputs, cache and grids in place.
+- **Adding coverage** — Use [`--update`](docs/USAGE.md#resume-and-update) for ground or surface. Rebuild split outputs together under a new name.
+- **Slow downloads or HTTP 429** — The downloader retries rate-limited requests automatically. Try `--download-workers 1` for serial downloads.
 
-Run `python3 dem_to_atak.py --help` for CLI help. The [usage reference](docs/USAGE.md) covers all flags, storage, and troubleshooting. See [validation results](docs/VALIDATION.md) for sample outputs and field reports.
+[All options](docs/USAGE.md#command-line-reference) · [Troubleshooting](docs/USAGE.md#troubleshooting) · [NAS setup](docs/CIFS.md) · [Validation](docs/VALIDATION.md)
